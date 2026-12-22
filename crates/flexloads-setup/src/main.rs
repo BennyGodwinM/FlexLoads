@@ -822,7 +822,7 @@ impl Setup {
 }
 
 impl eframe::App for Setup {
-    fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+    fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if let Some(rx) = &self.rx {
             if let Ok(r) = rx.try_recv() {
                 if let Err(e) = &r {
@@ -886,7 +886,8 @@ impl eframe::App for Setup {
                 self.page = Page::Start;
             }
             Act::Browse => {
-                if let Some(mut picked) = rfd::FileDialog::new().set_title("Choose where to install FlexLoads").pick_folder() {
+                // Owned by the wizard window, so it opens over the wizard and is modal to it.
+                if let Some(mut picked) = rfd::FileDialog::new().set_title("Choose where to install FlexLoads").set_parent(frame).pick_folder() {
                     // A general folder gets a FlexLoads folder of its own inside it.
                     let named = picked.file_name().map(|n| n.eq_ignore_ascii_case(APP)).unwrap_or(false);
                     if !named && !picked.join(install::MAIN_EXE).is_file() {

@@ -165,11 +165,42 @@ pub fn fetch_latest(repo: &str, current: &str) -> UpdateStatus {
     }
 }
 
+/// Where downloaded installers are kept.
+fn download_dir() -> PathBuf {
+    std::env::temp_dir().join("FlexLoads-update")
+}
+
+/// The names among `names` that are `FlexLoads-<version>-setup.exe` for a version no newer than
+/// `current`.
+fn stale_installers(names: &[String], current: &str) -> Vec<String> {
+    let Some(current) = parse_version(current) else {
+        return Vec::new();
+    };
+    let stale = |name: &str| {
+        let version = name.strip_prefix("FlexLoads-").and_then(|n| n.strip_suffix("-setup.exe"));
+        version.filter(|v| v.chars().all(|c| c.is_ascii_digit() || c == '.')).and_then(parse_version).is_some_and(|v| v <= current)
+    };
+    names.iter().filter(|n| stale(n)).cloned().collect()
+}
+
+/// Removes installers left over from earlier updates. Failures are ignored: the next start tries
+/// again.
+pub fn clean_downloads() {
+    let dir = download_dir();
+    let Ok(entries) = std::fs::read_dir(&dir) else {
+        return;
+    };
+    let names: Vec<String> = entries.flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
+    for name in stale_installers(&names, flexloads_core::VERSION) {
+        let _ = std::fs::remove_file(dir.join(name));
+    }
+}
+
 fn download(release: Release) -> UpdateStatus {
     let Some(asset) = release.installer.clone() else {
         return UpdateStatus::Failed("This release has no installer attached.".into());
     };
-    let dir = std::env::temp_dir().join("FlexLoads-update");
+    let dir = download_dir();
     if let Err(e) = std::fs::create_dir_all(&dir) {
         return UpdateStatus::Failed(format!("Cannot create {}: {}", dir.display(), e));
     }
@@ -417,6 +448,25 @@ mod tests {
         assert_eq!(parse_version("v2.0.1-beta"), Some((2, 0, 1)));
         assert!(parse_version("v1.10.0") > parse_version("v1.9.9"));
         assert_eq!(parse_version("latest"), None);
+    }
+
+    #[test]
+    fn only_old_installers_are_removed() {
+        let names: Vec<String> = [
+            "FlexLoads-0.9.0-setup.exe",
+            "FlexLoads-1.2.0-setup.exe",
+            "FlexLoads-1.2.1-setup.exe",
+            "FlexLoads-1.10.0-setup.exe",
+            "FlexLoads--setup.exe",
+            "FlexLoads-1.0.0-beta-setup.exe",
+            "FlexLoads-1.0.0-setup.exe.part",
+            "Other-1.0.0-setup.exe",
+            "notes.txt",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        assert_eq!(stale_installers(&names, "1.2.0"), ["FlexLoads-0.9.0-setup.exe", "FlexLoads-1.2.0-setup.exe"]);
     }
 
     #[test]

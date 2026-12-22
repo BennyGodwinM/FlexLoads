@@ -24,7 +24,36 @@ use eframe::egui;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-fn main() -> eframe::Result<()> {
+/// What to tell the user when the window could not be opened.
+fn startup_error_message(error: &str) -> String {
+    format!(
+        "FlexLoads could not open its window.\n\n\
+         FlexLoads needs a graphics driver with OpenGL 2.0 or newer. A missing one is common on virtual machines and in remote desktop sessions. Update the graphics driver and try again.\n\n\
+         The command-line program, flexloads-cli, works without graphics.\n\n\
+         Original error: {}",
+        error
+    )
+}
+
+#[cfg(windows)]
+fn show_error(text: &str) {
+    #[link(name = "user32")]
+    extern "system" {
+        fn MessageBoxW(owner: *mut std::ffi::c_void, text: *const u16, caption: *const u16, flags: u32) -> i32;
+    }
+    const MB_ICONERROR: u32 = 0x10;
+    let wide = |s: &str| s.encode_utf16().chain(Some(0)).collect::<Vec<u16>>();
+    let (text, caption) = (wide(text), wide("FlexLoads"));
+    // SAFETY: both strings are NUL-terminated and outlive the call; a null owner is allowed.
+    unsafe {
+        MessageBoxW(std::ptr::null_mut(), text.as_ptr(), caption.as_ptr(), MB_ICONERROR);
+    }
+}
+
+#[cfg(not(windows))]
+fn show_error(_text: &str) {}
+
+fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let mut project: Option<PathBuf> = None;
     let mut selfcheck: Option<PathBuf> = None;
@@ -43,6 +72,12 @@ fn main() -> eframe::Result<()> {
         i += 1;
     }
 
+    // The scripted modes run unattended: they never open a dialog or tidy the user's files.
+    let interactive = selfcheck.is_none() && walkthrough.is_none();
+    if interactive {
+        update::clean_downloads();
+    }
+
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_title("FlexLoads - Aeroelastic Loads Workbench")
@@ -51,7 +86,7 @@ fn main() -> eframe::Result<()> {
             .with_icon(Arc::new(winicon::window_icon())),
         ..Default::default()
     };
-    eframe::run_native(
+    let result = eframe::run_native(
         "FlexLoads",
         options,
         Box::new(move |cc| {
@@ -73,5 +108,34 @@ fn main() -> eframe::Result<()> {
             }
             Ok(Box::new(app))
         }),
-    )
+    );
+    if let Err(e) = result {
+        let message = startup_error_message(&format!("{:?}", e));
+        eprintln!("{}", message);
+        if interactive {
+            show_error(&message);
+        }
+        std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn missing_opengl_is_explained() {
+        let error = r#"OpenGL(PainterError("egui_glow requires opengl 2.0+. "))"#;
+        let message = startup_error_message(error);
+        for part in ["OpenGL 2.0 or newer", "virtual machines", "remote desktop", "Update the graphics driver", "flexloads-cli", error] {
+            assert!(message.contains(part), "missing: {}", part);
+        }
+    }
+
+    #[test]
+    fn other_startup_errors_keep_their_text() {
+        let message = startup_error_message("AppCreation(\"out of memory\")");
+        assert!(message.starts_with("FlexLoads could not open its window."));
+        assert!(message.ends_with("Original error: AppCreation(\"out of memory\")"));
+    }
 }

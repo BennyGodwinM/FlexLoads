@@ -19,6 +19,8 @@ Run `FlexLoads-<version>-setup.exe`. The installer needs no administrator rights
 
 FlexLoads has no runtime to install: no .NET, no Visual C++ redistributable, no Python. It needs 64-bit Windows 10 (version 1803 or later) or Windows 11 and a graphics driver with OpenGL 2.0 or later, which every supported Windows graphics driver provides. The installer checks the Windows version before copying anything and tells you if it is too old. Its own window is drawn the same way as the workbench, so if the installer appears, the workbench will too.
 
+Some virtual machines and remote desktop sessions offer no OpenGL 2.0. The workbench then says so and closes: update the graphics driver. `flexloads-cli.exe` needs no graphics, and `/S` (below) installs without a window.
+
 The default location is `%LOCALAPPDATA%\Programs\FlexLoads`, for the current user only. The Start-menu shortcut, the desktop shortcut and the entry under Installed apps are each optional. Installing over an existing copy updates it in place.
 
 For unattended installation:
