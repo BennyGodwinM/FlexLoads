@@ -108,7 +108,7 @@ Two things in the build are deliberate and should be kept:
 | `crates/flexloads-cli` | Command-line runner and the guide site generator |
 | `crates/flexloads-setup` | Installer and uninstaller |
 | `docs` | The guide, as Markdown; `docs/media` holds the logo and the video |
-| `.github/workflows` | Release build on a version tag (creates a draft release); guide site for GitHub Pages (run by hand) |
+| `.github/workflows` | Release build on a version tag (creates a draft release); guide site for GitHub Pages (rebuilt when the guide changes) |
 
 ## Validation
 

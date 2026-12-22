@@ -1,12 +1,23 @@
 ﻿# Publishes the user guide (the docs folder) as a GitHub Pages site.
 #
-# It runs only when started by hand (Actions > Publish the guide > Run workflow), and only works
-# once Pages is switched on for the repository with "GitHub Actions" as its source
-# (Settings > Pages). A Pages site is public on the web even when the repository is private.
+# It runs when the guide's inputs change on main, and can also be started by hand (Actions >
+# Publish the guide > Run workflow). It only works once Pages is switched on for the repository
+# with "GitHub Actions" as its source (Settings > Pages). A Pages site is public on the web even
+# when the repository is private.
 name: Publish the guide
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - 'docs/**'
+      - 'crates/flexloads-cli/**'
+      - 'crates/flexloads-core/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/pages.yml'
 
 permissions:
   contents: read
