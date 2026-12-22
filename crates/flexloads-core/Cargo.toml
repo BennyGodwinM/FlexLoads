@@ -1,0 +1,9 @@
+[package]
+name = "flexloads-core"
+version.workspace = true
+edition.workspace = true
+description = "Aeroelastic loads solver: static trim, flutter, divergence and flight-envelope loads"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

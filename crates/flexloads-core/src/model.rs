@@ -1,0 +1,995 @@
+//! Aircraft project data model. All quantities are SI (m, kg, s, N, Pa); angles carry
+//! `_deg` in the name when they are degrees. The same structs are the project file (JSON).
+
+pub use crate::rotor::{RotorSystem, VehicleKind};
+use serde::{Deserialize, Serialize};
+use std::f64::consts::PI;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum StructureMode {
+    WingBox,
+    RootTipProperties,
+    StationTable,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum AeroMethod {
+    VortexLattice,
+    StripTheory,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CertBasis {
+    Part25Transport,
+    Part23Normal,
+    Part23Utility,
+    Part23Aerobatic,
+    Custom,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ConnectorFormat {
+    NeutralJson,
+    CsvTables,
+    NastranBulk,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum UnitSystem {
+    SI,
+    USCustomary,
+}
+
+/// Beam and stress-recovery properties of one wing cross-section.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct SectionProps {
+    pub ei: f64,
+    pub gj: f64,
+    pub mass_per_length: f64,
+    pub cg_frac: f64,
+    pub rg: f64,
+    pub has_box: bool,
+    pub inertia: f64,
+    pub box_height: f64,
+    pub box_width: f64,
+    pub enclosed_area: f64,
+    pub skin_t: f64,
+    pub web_t: f64,
+    pub mb_allow: f64,
+    pub t_allow: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WingGeometry {
+    pub span: f64,
+    pub root_chord: f64,
+    pub tip_chord: f64,
+    pub sweep_qc_deg: f64,
+    pub root_incidence_deg: f64,
+    pub tip_twist_deg: f64,
+    pub cl_alpha: f64,
+    pub cm0: f64,
+    pub cl_max_section: f64,
+    pub elastic_axis_frac: f64,
+}
+
+impl Default for WingGeometry {
+    fn default() -> Self {
+        WingGeometry {
+            span: 28.0,
+            root_chord: 5.0,
+            tip_chord: 1.6,
+            sweep_qc_deg: 25.0,
+            root_incidence_deg: 0.0,
+            tip_twist_deg: -3.0,
+            cl_alpha: 2.0 * PI,
+            cm0: -0.05,
+            cl_max_section: 1.6,
+            elastic_axis_frac: 0.38,
+        }
+    }
+}
+
+impl WingGeometry {
+    pub fn semi_span(&self) -> f64 {
+        0.5 * self.span
+    }
+    pub fn area(&self) -> f64 {
+        0.5 * self.span * (self.root_chord + self.tip_chord)
+    }
+    pub fn aspect_ratio(&self) -> f64 {
+        self.span * self.span / self.area()
+    }
+    pub fn taper(&self) -> f64 {
+        self.tip_chord / self.root_chord
+    }
+    pub fn mac(&self) -> f64 {
+        let l = self.taper();
+        (2.0 / 3.0) * self.root_chord * (1.0 + l + l * l) / (1.0 + l)
+    }
+    pub fn y_mac(&self) -> f64 {
+        let l = self.taper();
+        (self.span / 6.0) * (1.0 + 2.0 * l) / (1.0 + l)
+    }
+    pub fn x_le_mac(&self) -> f64 {
+        self.x_le(self.y_mac() / self.semi_span())
+    }
+    pub fn chord(&self, eta: f64) -> f64 {
+        self.root_chord + (self.tip_chord - self.root_chord) * eta
+    }
+    pub fn x_qc(&self, eta: f64) -> f64 {
+        0.25 * self.root_chord + eta * self.semi_span() * (self.sweep_qc_deg * PI / 180.0).tan()
+    }
+    pub fn x_le(&self, eta: f64) -> f64 {
+        self.x_qc(eta) - 0.25 * self.chord(eta)
+    }
+    pub fn x_ea(&self, eta: f64) -> f64 {
+        self.x_le(eta) + self.elastic_axis_frac * self.chord(eta)
+    }
+    pub fn twist_rad(&self, eta: f64) -> f64 {
+        (self.root_incidence_deg + self.tip_twist_deg * eta) * PI / 180.0
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct StationProp {
+    pub eta: f64,
+    pub ei: f64,
+    pub gj: f64,
+    pub mass_per_length: f64,
+    pub cg_frac: f64,
+    pub rg_frac: f64,
+    pub mb_allow: f64,
+    pub t_allow: f64,
+}
+
+impl Default for StationProp {
+    fn default() -> Self {
+        StationProp { eta: 0.0, ei: 1e7, gj: 1e6, mass_per_length: 30.0, cg_frac: 0.42, rg_frac: 0.25, mb_allow: 0.0, t_allow: 0.0 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WingStructure {
+    pub mode: StructureMode,
+    pub box_chord_frac: f64,
+    pub box_height_factor: f64,
+    pub thickness_ratio_root: f64,
+    pub thickness_ratio_tip: f64,
+    pub skin_thickness_root: f64,
+    pub skin_thickness_tip: f64,
+    pub web_thickness_root: f64,
+    pub web_thickness_tip: f64,
+    pub non_optimum_factor: f64,
+    pub material_name: String,
+    pub e: f64,
+    pub g: f64,
+    pub density: f64,
+    pub ftu: f64,
+    pub fcy: f64,
+    pub fsu: f64,
+    pub check_skin_buckling: bool,
+    pub stringer_pitch: f64,
+    pub buckling_k: f64,
+    pub ei_root: f64,
+    pub ei_tip: f64,
+    pub gj_root: f64,
+    pub gj_tip: f64,
+    pub mass_root: f64,
+    pub mass_tip: f64,
+    pub mb_allow_root: f64,
+    pub mb_allow_tip: f64,
+    pub t_allow_root: f64,
+    pub t_allow_tip: f64,
+    pub section_cg_frac: f64,
+    pub radius_gyration_frac: f64,
+    pub stations: Vec<StationProp>,
+}
+
+impl Default for WingStructure {
+    fn default() -> Self {
+        WingStructure {
+            mode: StructureMode::WingBox,
+            box_chord_frac: 0.45,
+            box_height_factor: 0.85,
+            thickness_ratio_root: 0.14,
+            thickness_ratio_tip: 0.11,
+            skin_thickness_root: 0.006,
+            skin_thickness_tip: 0.0025,
+            web_thickness_root: 0.005,
+            web_thickness_tip: 0.0025,
+            non_optimum_factor: 2.0,
+            material_name: "Al 7075-T6".into(),
+            e: 71e9,
+            g: 27e9,
+            density: 2800.0,
+            ftu: 510e6,
+            fcy: 440e6,
+            fsu: 300e6,
+            check_skin_buckling: true,
+            stringer_pitch: 0.15,
+            buckling_k: 3.62,
+            ei_root: 1e7,
+            ei_tip: 1e7,
+            gj_root: 1e6,
+            gj_tip: 1e6,
+            mass_root: 35.0,
+            mass_tip: 35.0,
+            mb_allow_root: 0.0,
+            mb_allow_tip: 0.0,
+            t_allow_root: 0.0,
+            t_allow_tip: 0.0,
+            section_cg_frac: 0.42,
+            radius_gyration_frac: 0.26,
+            stations: Vec::new(),
+        }
+    }
+}
+
+fn lerp(a: f64, b: f64, t: f64) -> f64 {
+    a + (b - a) * t
+}
+
+impl WingStructure {
+    /// Section properties at span fraction `eta` (0 root, 1 tip).
+    pub fn section_at(&self, g: &WingGeometry, eta: f64) -> SectionProps {
+        let c = g.chord(eta);
+        let mut p = SectionProps { cg_frac: self.section_cg_frac, rg: self.radius_gyration_frac * c, ..Default::default() };
+        let table = self.mode == StructureMode::StationTable && self.stations.len() >= 2;
+        if self.mode == StructureMode::WingBox {
+            let w = self.box_chord_frac * c;
+            let h = lerp(self.thickness_ratio_root, self.thickness_ratio_tip, eta) * c * self.box_height_factor;
+            let ts = lerp(self.skin_thickness_root, self.skin_thickness_tip, eta);
+            let tw = lerp(self.web_thickness_root, self.web_thickness_tip, eta);
+            let inertia = 2.0 * w * ts * (h / 2.0) * (h / 2.0) + 2.0 * tw * h * h * h / 12.0;
+            let enclosed = w * h;
+            let j = 4.0 * enclosed * enclosed / (2.0 * w / ts + 2.0 * h / tw);
+            let area = 2.0 * w * ts + 2.0 * h * tw;
+            p.has_box = true;
+            p.inertia = inertia;
+            p.box_height = h;
+            p.box_width = w;
+            p.enclosed_area = enclosed;
+            p.skin_t = ts;
+            p.web_t = tw;
+            p.ei = self.e * inertia;
+            p.gj = self.g * j;
+            p.mass_per_length = self.density * area * self.non_optimum_factor;
+        } else if !table {
+            p.ei = lerp(self.ei_root, self.ei_tip, eta);
+            p.gj = lerp(self.gj_root, self.gj_tip, eta);
+            p.mass_per_length = lerp(self.mass_root, self.mass_tip, eta);
+            p.mb_allow = lerp(self.mb_allow_root, self.mb_allow_tip, eta);
+            p.t_allow = lerp(self.t_allow_root, self.t_allow_tip, eta);
+        } else {
+            let s = &self.stations;
+            let mut i = 0;
+            while i + 2 < s.len() && eta > s[i + 1].eta {
+                i += 1;
+            }
+            let (a, b) = (&s[i], &s[(i + 1).min(s.len() - 1)]);
+            let span = b.eta - a.eta;
+            let t = if span > 1e-9 { ((eta - a.eta) / span).clamp(0.0, 1.0) } else { 0.0 };
+            p.ei = lerp(a.ei, b.ei, t);
+            p.gj = lerp(a.gj, b.gj, t);
+            p.mass_per_length = lerp(a.mass_per_length, b.mass_per_length, t);
+            p.cg_frac = lerp(a.cg_frac, b.cg_frac, t);
+            p.rg = lerp(a.rg_frac, b.rg_frac, t) * c;
+            p.mb_allow = lerp(a.mb_allow, b.mb_allow, t);
+            p.t_allow = lerp(a.t_allow, b.t_allow, t);
+        }
+        p
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FuelSystem {
+    pub eta_inboard: f64,
+    pub eta_outboard: f64,
+    pub fuel_cg_frac: f64,
+}
+
+impl Default for FuelSystem {
+    fn default() -> Self {
+        FuelSystem { eta_inboard: 0.05, eta_outboard: 0.75, fuel_cg_frac: 0.40 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PointMass {
+    pub name: String,
+    pub eta: f64,
+    /// Mass on one wing (mirrored on the other) [kg].
+    pub mass: f64,
+    /// Streamwise offset of the CG from the elastic axis, positive aft [m].
+    pub x_offset: f64,
+    pub pitch_inertia: f64,
+}
+
+impl Default for PointMass {
+    fn default() -> Self {
+        PointMass { name: "Mass".into(), eta: 0.3, mass: 100.0, x_offset: 0.0, pitch_inertia: 0.0 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ControlSurface {
+    pub enabled: bool,
+    pub eta_inboard: f64,
+    pub eta_outboard: f64,
+    pub chord_frac: f64,
+    pub max_deflection_deg: f64,
+}
+
+impl Default for ControlSurface {
+    fn default() -> Self {
+        ControlSurface { enabled: true, eta_inboard: 0.72, eta_outboard: 0.95, chord_frac: 0.25, max_deflection_deg: 20.0 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct TailGeometry {
+    /// Wing MAC quarter-chord to tail aerodynamic centre [m].
+    pub arm: f64,
+    pub area: f64,
+    pub fuselage_length: f64,
+    pub fuselage_diameter: f64,
+    /// Fuselage nose to wing root leading edge [m] (display only).
+    pub wing_apex_x: f64,
+}
+
+impl Default for TailGeometry {
+    fn default() -> Self {
+        TailGeometry { arm: 15.0, area: 22.0, fuselage_length: 30.0, fuselage_diameter: 2.9, wing_apex_x: 10.5 }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MassCase {
+    pub name: String,
+    pub gross_mass: f64,
+    /// Total fuel in both wing tanks [kg].
+    pub wing_fuel: f64,
+    pub cg_frac_mac: f64,
+    pub enabled: bool,
+}
+
+impl Default for MassCase {
+    fn default() -> Self {
+        MassCase { name: "Mass case".into(), gross_mass: 30000.0, wing_fuel: 0.0, cg_frac_mac: 0.25, enabled: true }
+    }
+}
+
+impl MassCase {
+    pub fn new(name: &str, gross: f64, fuel: f64, cg: f64) -> MassCase {
+        MassCase { name: name.into(), gross_mass: gross, wing_fuel: fuel, cg_frac_mac: cg, enabled: true }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MissionSegment {
+    pub name: String,
+    pub altitude: f64,
+    pub mach: f64,
+    pub gross_mass: f64,
+    pub wing_fuel: f64,
+    pub duration_min: f64,
+}
+
+impl Default for MissionSegment {
+    fn default() -> Self {
+        MissionSegment { name: "Segment".into(), altitude: 3000.0, mach: 0.3, gross_mass: 30000.0, wing_fuel: 0.0, duration_min: 10.0 }
+    }
+}
+
+impl MissionSegment {
+    pub fn new(name: &str, altitude: f64, mach: f64, gross_mass: f64, wing_fuel: f64, duration_min: f64) -> Self {
+        MissionSegment { name: name.into(), altitude, mach, gross_mass, wing_fuel, duration_min }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DesignCriteria {
+    pub basis: CertBasis,
+    pub n_max_custom: f64,
+    pub n_min_custom: f64,
+    pub ultimate_factor: f64,
+    pub vc_eas: f64,
+    pub vd_eas: f64,
+    pub mc: f64,
+    pub md: f64,
+    pub cl_max: f64,
+    pub cl_min: f64,
+    pub max_altitude: f64,
+    pub altitude_stations: usize,
+    pub include_gust_cases: bool,
+    pub gust_vb: f64,
+    pub gust_vc: f64,
+    pub gust_vd: f64,
+    pub aeroelastic_margin: f64,
+    pub include_roll_cases: bool,
+}
+
+impl Default for DesignCriteria {
+    fn default() -> Self {
+        DesignCriteria {
+            basis: CertBasis::Part25Transport,
+            n_max_custom: 2.5,
+            n_min_custom: -1.0,
+            ultimate_factor: 1.5,
+            vc_eas: 150.0,
+            vd_eas: 185.0,
+            mc: 0.74,
+            md: 0.80,
+            cl_max: 1.5,
+            cl_min: -0.8,
+            max_altitude: 11000.0,
+            altitude_stations: 5,
+            include_gust_cases: true,
+            gust_vb: 20.12,
+            gust_vc: 15.24,
+            gust_vd: 7.62,
+            aeroelastic_margin: 1.15,
+            include_roll_cases: true,
+        }
+    }
+}
+
+impl DesignCriteria {
+    /// Positive limit manoeuvring load factor (14 CFR 25.337 / 23.337 style).
+    pub fn n_max(&self, mass_kg: f64) -> f64 {
+        let w_lb = mass_kg * 2.20462;
+        let n = 2.1 + 24000.0 / (w_lb + 10000.0);
+        match self.basis {
+            CertBasis::Part25Transport => n.clamp(2.5, 3.8),
+            CertBasis::Part23Normal => n.min(3.8),
+            CertBasis::Part23Utility => 4.4,
+            CertBasis::Part23Aerobatic => 6.0,
+            CertBasis::Custom => self.n_max_custom,
+        }
+    }
+
+    pub fn n_min(&self, mass_kg: f64) -> f64 {
+        match self.basis {
+            CertBasis::Part25Transport => -1.0,
+            CertBasis::Part23Normal => -0.4 * self.n_max(mass_kg),
+            CertBasis::Part23Utility => -0.4 * 4.4,
+            CertBasis::Part23Aerobatic => -3.0,
+            CertBasis::Custom => self.n_min_custom,
+        }
+    }
+
+    /// Negative limit load factor at VD (the envelope is cut back between VC and VD).
+    pub fn n_min_at_vd(&self, mass_kg: f64) -> f64 {
+        match self.basis {
+            CertBasis::Part25Transport => 0.0,
+            CertBasis::Part23Normal | CertBasis::Part23Utility => -1.0,
+            _ => self.n_min(mass_kg),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AnalysisSettings {
+    pub strips: usize,
+    pub modes: usize,
+    pub aero: AeroMethod,
+    pub max_mach_pg: f64,
+    pub structural_damping: f64,
+    pub flutter_speed_steps: usize,
+    pub flutter_vmax_factor: f64,
+}
+
+impl Default for AnalysisSettings {
+    fn default() -> Self {
+        AnalysisSettings {
+            strips: 24,
+            modes: 6,
+            aero: AeroMethod::VortexLattice,
+            max_mach_pg: 0.85,
+            structural_damping: 0.0,
+            flutter_speed_steps: 90,
+            flutter_vmax_factor: 2.5,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ConnectorProfile {
+    pub name: String,
+    pub format: ConnectorFormat,
+    pub units: UnitSystem,
+    pub exchange_folder: String,
+    pub executable: String,
+    /// Command-line template: `{file}` = main exported file, `{dir}` = exchange folder.
+    pub arguments: String,
+    pub format_verified: bool,
+    pub notes: String,
+}
+
+impl Default for ConnectorProfile {
+    fn default() -> Self {
+        ConnectorProfile {
+            name: "Tool".into(),
+            format: ConnectorFormat::NeutralJson,
+            units: UnitSystem::SI,
+            exchange_folder: String::new(),
+            executable: String::new(),
+            arguments: "\"{file}\"".into(),
+            format_verified: false,
+            notes: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Project {
+    pub schema: String,
+    pub name: String,
+    pub description: String,
+    pub wing: WingGeometry,
+    pub structure: WingStructure,
+    pub fuel: FuelSystem,
+    pub aileron: ControlSurface,
+    pub tail: TailGeometry,
+    pub criteria: DesignCriteria,
+    pub settings: AnalysisSettings,
+    pub point_masses: Vec<PointMass>,
+    pub mass_cases: Vec<MassCase>,
+    pub mission: Vec<MissionSegment>,
+    pub connectors: Vec<ConnectorProfile>,
+    /// Fixed-wing aircraft, helicopter or multi-rotor. Rotorcraft use `rotor` and the mass cases.
+    pub kind: VehicleKind,
+    pub rotor: RotorSystem,
+}
+
+impl Default for Project {
+    fn default() -> Self {
+        Project {
+            schema: "flexloads.project/1".into(),
+            name: "Untitled".into(),
+            description: String::new(),
+            wing: WingGeometry::default(),
+            structure: WingStructure::default(),
+            fuel: FuelSystem::default(),
+            aileron: ControlSurface::default(),
+            tail: TailGeometry::default(),
+            criteria: DesignCriteria::default(),
+            settings: AnalysisSettings::default(),
+            point_masses: Vec::new(),
+            mass_cases: Vec::new(),
+            mission: Vec::new(),
+            connectors: Vec::new(),
+            kind: VehicleKind::FixedWing,
+            rotor: RotorSystem::default(),
+        }
+    }
+}
+
+impl Project {
+    pub fn save(&self, path: &std::path::Path) -> Result<(), String> {
+        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        std::fs::write(path, text).map_err(|e| format!("Cannot write {}: {}", path.display(), e))
+    }
+
+    pub fn load(path: &std::path::Path) -> Result<Project, String> {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("Cannot read {}: {}", path.display(), e))?;
+        let mut p: Project = serde_json::from_str(&text).map_err(|e| format!("{} is not a valid FlexLoads project: {}", path.display(), e))?;
+        if p.connectors.is_empty() {
+            p.connectors = default_connectors();
+        }
+        Ok(p)
+    }
+
+    /// Checks the inputs; returns human-readable problems (empty when the model is runnable).
+    pub fn validate(&self) -> Vec<String> {
+        let mut e = Vec::new();
+        if self.kind != VehicleKind::FixedWing {
+            self.rotor.validate(&mut e);
+            let enabled: Vec<&MassCase> = self.mass_cases.iter().filter(|m| m.enabled).collect();
+            if enabled.is_empty() {
+                e.push("At least one mass case must be enabled.".into());
+            }
+            for m in enabled {
+                if m.gross_mass <= 0.0 {
+                    e.push(format!("Mass case '{}' has no gross mass.", m.name));
+                }
+            }
+            if self.rotor.envelope.max_altitude > 20000.0 {
+                e.push("The atmosphere model is valid up to 20 000 m.".into());
+            }
+            return e;
+        }
+        let (w, s, c) = (&self.wing, &self.structure, &self.criteria);
+        if w.span <= 0.0 || w.root_chord <= 0.0 || w.tip_chord <= 0.0 {
+            e.push("Wing span and chords must be positive.".to_string());
+        }
+        if w.sweep_qc_deg.abs() > 60.0 {
+            e.push("Quarter-chord sweep must be within +/-60 degrees.".into());
+        }
+        if w.elastic_axis_frac <= 0.05 || w.elastic_axis_frac >= 0.95 {
+            e.push("Elastic axis must lie between 5 % and 95 % chord.".into());
+        }
+        if w.cl_alpha <= 0.0 {
+            e.push("Section lift-curve slope must be positive.".into());
+        }
+        if self.settings.strips < 6 || self.settings.strips > 80 {
+            e.push("Spanwise strips must be between 6 and 80.".into());
+        }
+        if self.settings.modes < 2 || self.settings.modes > 12 {
+            e.push("Structural modes must be between 2 and 12.".into());
+        }
+        match s.mode {
+            StructureMode::WingBox => {
+                if s.skin_thickness_root <= 0.0 || s.skin_thickness_tip <= 0.0 || s.web_thickness_root <= 0.0 || s.web_thickness_tip <= 0.0 {
+                    e.push("Wing-box skin and web thicknesses must be positive.".into());
+                }
+                if s.e <= 0.0 || s.g <= 0.0 || s.density <= 0.0 {
+                    e.push("Material E, G and density must be positive.".into());
+                }
+                if s.box_chord_frac <= 0.0 || s.thickness_ratio_root <= 0.0 || s.thickness_ratio_tip <= 0.0 {
+                    e.push("Wing-box width and thickness ratios must be positive.".into());
+                }
+            }
+            StructureMode::RootTipProperties => {
+                if s.ei_root <= 0.0 || s.ei_tip <= 0.0 || s.gj_root <= 0.0 || s.gj_tip <= 0.0 || s.mass_root <= 0.0 || s.mass_tip <= 0.0 {
+                    e.push("EI, GJ and mass per length must be positive at root and tip.".into());
+                }
+            }
+            StructureMode::StationTable => {
+                if s.stations.len() < 2 {
+                    e.push("Station-table structure needs at least two stations (import a table or switch the property source).".into());
+                } else if s.stations.iter().any(|st| st.ei <= 0.0 || st.gj <= 0.0 || st.mass_per_length <= 0.0) {
+                    e.push("Every station needs positive EI, GJ and mass per length.".into());
+                }
+            }
+        }
+        let enabled: Vec<&MassCase> = self.mass_cases.iter().filter(|m| m.enabled).collect();
+        if enabled.is_empty() {
+            e.push("At least one mass case must be enabled.".into());
+        }
+        for m in enabled {
+            if m.gross_mass <= 0.0 {
+                e.push(format!("Mass case '{}' has no gross mass.", m.name));
+            }
+        }
+        if c.vc_eas <= 0.0 || c.vd_eas <= c.vc_eas {
+            e.push("VD must be greater than VC, and both positive.".into());
+        }
+        if c.cl_max <= 0.0 || c.cl_min >= 0.0 {
+            e.push("CL max must be positive and CL min negative.".into());
+        }
+        if c.max_altitude > 20000.0 {
+            e.push("The atmosphere model is valid up to 20 000 m.".into());
+        }
+        if self.tail.arm <= 0.0 {
+            e.push("Tail arm must be positive.".into());
+        }
+        if self.fuel.eta_outboard <= self.fuel.eta_inboard {
+            e.push("Fuel tank outboard end must be outboard of the inboard end.".into());
+        }
+        e
+    }
+}
+
+pub const TEMPLATE_NAMES: [&str; 7] = [
+    "Regional transport (swept wing)",
+    "Light aircraft (Part 23)",
+    "HALE UAV (high aspect ratio)",
+    "Goland wing (flutter validation)",
+    "Light helicopter (hingeless rotor)",
+    "Quadcopter (fixed-pitch props)",
+    "Hexacopter (heavy lift)",
+];
+
+pub fn template(index: usize) -> Project {
+    match index {
+        1 => light_aircraft(),
+        2 => hale_uav(),
+        3 => goland_wing(),
+        4 => light_helicopter(),
+        5 => quadcopter(),
+        6 => hexacopter(),
+        _ => regional_transport(),
+    }
+}
+
+fn rotorcraft(name: &str, description: &str, kind: VehicleKind, rotor: RotorSystem, masses: &[(&str, f64)]) -> Project {
+    let mut p = Project::default();
+    p.name = name.into();
+    p.description = description.into();
+    p.kind = kind;
+    p.rotor = rotor;
+    p.mass_cases = masses.iter().map(|(n, m)| MassCase::new(n, *m, 0.0, 0.25)).collect();
+    p.connectors = default_connectors();
+    p
+}
+
+pub fn light_helicopter() -> Project {
+    rotorcraft(
+        "Light helicopter",
+        "2.3 t class utility helicopter with a four-blade hingeless main rotor at constant speed, controlled by collective and cyclic pitch.",
+        VehicleKind::Helicopter,
+        crate::rotor::helicopter_system(),
+        &[("Maximum gross", 2300.0), ("Light", 1600.0)],
+    )
+}
+
+pub fn quadcopter() -> Project {
+    rotorcraft(
+        "Quadcopter",
+        "3.4 kg camera quadcopter: four fixed-pitch 15 inch propellers on carbon tube arms, thrust controlled by rotor speed.",
+        VehicleKind::Multirotor,
+        RotorSystem::default(),
+        &[("Take-off", 3.4), ("No payload", 2.6)],
+    )
+}
+
+pub fn hexacopter() -> Project {
+    rotorcraft(
+        "Hexacopter",
+        "24 kg heavy-lift hexacopter: six fixed-pitch 30 inch propellers; includes the one-rotor-out case.",
+        VehicleKind::Multirotor,
+        crate::rotor::hexacopter_system(),
+        &[("Maximum payload", 24.0), ("Empty", 14.0)],
+    )
+}
+
+pub fn default_connectors() -> Vec<ConnectorProfile> {
+    let unverified = "No public interface specification was available for this tool when the profile was created, so it exports \
+        FlexLoads' neutral schema. Confirm the expected file layout with the tool owner, adjust the format, then tick 'Format verified'.";
+    let mk = |name: &str, format: ConnectorFormat, notes: &str, verified: bool| ConnectorProfile {
+        name: name.into(),
+        format,
+        notes: notes.into(),
+        format_verified: verified,
+        ..Default::default()
+    };
+    vec![
+        mk("AVIDES", ConnectorFormat::NeutralJson, unverified, false),
+        mk("ORION", ConnectorFormat::CsvTables, unverified, false),
+        mk("ALDER", ConnectorFormat::NeutralJson, unverified, false),
+        mk(
+            "NASTRAN (bulk data)",
+            ConnectorFormat::NastranBulk,
+            "Stick model (GRID/CBAR/PBAR/MAT1/CONM2) with one FORCE/MOMENT load set and SUBCASE per load case. Small-field format, SI units.",
+            true,
+        ),
+        mk("Spreadsheet (CSV)", ConnectorFormat::CsvTables, "Flat CSV tables for Excel, MATLAB or Python post-processing.", true),
+    ]
+}
+
+pub fn regional_transport() -> Project {
+    let mut p = Project::default();
+    p.name = "Regional transport".into();
+    p.description = "70-seat class twin with a 25 degree swept, tapered aluminium wing and wing-mounted engines.".into();
+    p.point_masses.push(PointMass { name: "Engine + nacelle".into(), eta: 0.30, mass: 1600.0, x_offset: -2.2, pitch_inertia: 900.0 });
+    p.mass_cases = vec![
+        MassCase::new("MTOW", 38000.0, 6000.0, 0.25),
+        MassCase::new("MZFW (no wing fuel)", 33000.0, 0.0, 0.22),
+        MassCase::new("MLW", 35500.0, 2500.0, 0.30),
+        MassCase::new("Light / forward CG", 26500.0, 1200.0, 0.15),
+    ];
+    p.mission = vec![
+        MissionSegment::new("Initial climb", 1500.0, 0.35, 37800.0, 5850.0, 4.0),
+        MissionSegment::new("Climb", 5000.0, 0.52, 37300.0, 5400.0, 12.0),
+        MissionSegment::new("Cruise start", 10000.0, 0.72, 36800.0, 4900.0, 40.0),
+        MissionSegment::new("Cruise end", 10500.0, 0.72, 34600.0, 2700.0, 40.0),
+        MissionSegment::new("Descent", 6000.0, 0.60, 34300.0, 2400.0, 14.0),
+        MissionSegment::new("Hold", 1800.0, 0.34, 34000.0, 2100.0, 15.0),
+        MissionSegment::new("Approach", 600.0, 0.24, 33700.0, 1800.0, 6.0),
+    ];
+    p.connectors = default_connectors();
+    p
+}
+
+pub fn light_aircraft() -> Project {
+    let mut p = Project::default();
+    p.name = "Light aircraft".into();
+    p.description = "Four-seat single-engine tourer with an unswept cantilever metal wing, Part 23 utility category.".into();
+    p.wing = WingGeometry {
+        span: 10.9,
+        root_chord: 1.63,
+        tip_chord: 1.13,
+        sweep_qc_deg: 0.0,
+        root_incidence_deg: 1.5,
+        tip_twist_deg: -2.5,
+        cl_alpha: 6.1,
+        cm0: -0.06,
+        cl_max_section: 1.6,
+        elastic_axis_frac: 0.35,
+    };
+    p.structure = WingStructure {
+        box_chord_frac: 0.40,
+        thickness_ratio_root: 0.12,
+        thickness_ratio_tip: 0.12,
+        skin_thickness_root: 0.0030,
+        skin_thickness_tip: 0.0008,
+        web_thickness_root: 0.0016,
+        web_thickness_tip: 0.0008,
+        non_optimum_factor: 1.8,
+        material_name: "Al 2024-T3".into(),
+        e: 73e9,
+        g: 28e9,
+        density: 2780.0,
+        ftu: 440e6,
+        fcy: 290e6,
+        fsu: 280e6,
+        stringer_pitch: 0.09,
+        section_cg_frac: 0.41,
+        radius_gyration_frac: 0.25,
+        ..Default::default()
+    };
+    p.fuel = FuelSystem { eta_inboard: 0.08, eta_outboard: 0.45, fuel_cg_frac: 0.35 };
+    p.aileron = ControlSurface { enabled: true, eta_inboard: 0.58, eta_outboard: 0.96, chord_frac: 0.22, max_deflection_deg: 20.0 };
+    p.tail = TailGeometry { arm: 4.3, area: 3.1, fuselage_length: 8.2, fuselage_diameter: 1.2, wing_apex_x: 2.1 };
+    p.criteria = DesignCriteria {
+        basis: CertBasis::Part23Utility,
+        vc_eas: 62.0,
+        vd_eas: 87.0,
+        mc: 0.30,
+        md: 0.40,
+        cl_max: 1.5,
+        cl_min: -0.9,
+        max_altitude: 4000.0,
+        altitude_stations: 3,
+        ..Default::default()
+    };
+    p.mass_cases = vec![MassCase::new("MTOW", 1100.0, 150.0, 0.27), MassCase::new("Solo / low fuel", 780.0, 30.0, 0.20)];
+    p.mission = vec![
+        MissionSegment::new("Climb", 600.0, 0.12, 1095.0, 146.0, 8.0),
+        MissionSegment::new("Cruise", 2400.0, 0.19, 1070.0, 122.0, 120.0),
+        MissionSegment::new("Descent", 900.0, 0.17, 1000.0, 55.0, 10.0),
+        MissionSegment::new("Pattern", 300.0, 0.11, 990.0, 48.0, 6.0),
+    ];
+    p.connectors = default_connectors();
+    p
+}
+
+pub fn hale_uav() -> Project {
+    let mut p = Project::default();
+    p.name = "HALE UAV".into();
+    p.description =
+        "High-altitude long-endurance UAV with a very flexible aspect-ratio 29 composite wing. Shows large deflections and reduced aeroelastic margins.".into();
+    p.wing = WingGeometry {
+        span: 35.0,
+        root_chord: 1.6,
+        tip_chord: 0.8,
+        sweep_qc_deg: 0.0,
+        root_incidence_deg: 2.0,
+        tip_twist_deg: -2.0,
+        cl_alpha: 6.2,
+        cm0: -0.10,
+        cl_max_section: 1.5,
+        elastic_axis_frac: 0.36,
+    };
+    p.structure = WingStructure {
+        box_chord_frac: 0.50,
+        thickness_ratio_root: 0.17,
+        thickness_ratio_tip: 0.15,
+        skin_thickness_root: 0.0060,
+        skin_thickness_tip: 0.0012,
+        web_thickness_root: 0.0030,
+        web_thickness_tip: 0.0012,
+        non_optimum_factor: 1.6,
+        material_name: "CFRP quasi-isotropic".into(),
+        e: 60e9,
+        g: 21e9,
+        density: 1600.0,
+        ftu: 520e6,
+        fcy: 380e6,
+        fsu: 150e6,
+        check_skin_buckling: false,
+        section_cg_frac: 0.43,
+        radius_gyration_frac: 0.25,
+        ..Default::default()
+    };
+    p.fuel = FuelSystem { eta_inboard: 0.03, eta_outboard: 0.55, fuel_cg_frac: 0.40 };
+    p.aileron = ControlSurface { enabled: true, eta_inboard: 0.75, eta_outboard: 0.97, chord_frac: 0.25, max_deflection_deg: 15.0 };
+    p.tail = TailGeometry { arm: 7.5, area: 5.5, fuselage_length: 13.0, fuselage_diameter: 1.1, wing_apex_x: 4.6 };
+    p.criteria = DesignCriteria {
+        basis: CertBasis::Custom,
+        n_max_custom: 2.5,
+        n_min_custom: -1.0,
+        vc_eas: 52.0,
+        vd_eas: 66.0,
+        mc: 0.55,
+        md: 0.62,
+        cl_max: 1.4,
+        cl_min: -0.7,
+        max_altitude: 18000.0,
+        altitude_stations: 5,
+        // Reduced design gusts: at this wing loading the transport-category values would give
+        // gust load factors near 5 g, which no HALE airframe is designed for.
+        gust_vb: 10.0,
+        gust_vc: 7.6,
+        gust_vd: 3.8,
+        ..Default::default()
+    };
+    p.point_masses.push(PointMass { name: "Sensor pod".into(), eta: 0.45, mass: 60.0, x_offset: -0.25, pitch_inertia: 6.0 });
+    p.mass_cases = vec![
+        MassCase::new("Take-off", 3200.0, 1200.0, 0.28),
+        MassCase::new("Mid mission", 2600.0, 600.0, 0.27),
+        MassCase::new("End of mission", 2050.0, 60.0, 0.26),
+    ];
+    p.mission = vec![
+        MissionSegment::new("Climb", 6000.0, 0.22, 3150.0, 1150.0, 60.0),
+        MissionSegment::new("Outbound cruise", 15000.0, 0.45, 3000.0, 1000.0, 240.0),
+        MissionSegment::new("Loiter", 17500.0, 0.50, 2500.0, 500.0, 900.0),
+        MissionSegment::new("Return", 15000.0, 0.42, 2150.0, 150.0, 240.0),
+        MissionSegment::new("Descent", 5000.0, 0.18, 2080.0, 85.0, 50.0),
+    ];
+    p.connectors = default_connectors();
+    p
+}
+
+/// Goland wing: the classic cantilever flutter benchmark. With 2-D strip aerodynamics the
+/// reference flutter speed is 137.2 m/s at 70.7 rad/s and divergence is at 252 m/s (sea level).
+pub fn goland_wing() -> Project {
+    let mut p = Project::default();
+    p.name = "Goland wing".into();
+    p.description = "Uniform cantilever wing used world-wide to validate flutter codes. Strip-theory aerodynamics, sea level.".into();
+    p.wing = WingGeometry {
+        span: 12.192,
+        root_chord: 1.8288,
+        tip_chord: 1.8288,
+        sweep_qc_deg: 0.0,
+        root_incidence_deg: 0.0,
+        tip_twist_deg: 0.0,
+        cl_alpha: 2.0 * PI,
+        cm0: 0.0,
+        cl_max_section: 1.5,
+        elastic_axis_frac: 0.33,
+    };
+    // I_alpha about the elastic axis is 8.64 kg m; remove the parallel-axis term to get the CG value.
+    let d = 0.10 * 1.8288;
+    p.structure = WingStructure {
+        mode: StructureMode::RootTipProperties,
+        ei_root: 9.77e6,
+        ei_tip: 9.77e6,
+        gj_root: 0.987e6,
+        gj_tip: 0.987e6,
+        mass_root: 35.71,
+        mass_tip: 35.71,
+        section_cg_frac: 0.43,
+        radius_gyration_frac: ((8.64 - 35.71 * d * d) / 35.71_f64).sqrt() / 1.8288,
+        check_skin_buckling: false,
+        ..Default::default()
+    };
+    p.fuel = FuelSystem { eta_inboard: 0.05, eta_outboard: 0.6, fuel_cg_frac: 0.4 };
+    p.aileron = ControlSurface { enabled: true, eta_inboard: 0.65, eta_outboard: 0.95, chord_frac: 0.25, max_deflection_deg: 15.0 };
+    p.tail = TailGeometry { arm: 6.5, area: 4.5, fuselage_length: 11.0, fuselage_diameter: 1.3, wing_apex_x: 3.6 };
+    p.criteria = DesignCriteria {
+        basis: CertBasis::Custom,
+        n_max_custom: 3.0,
+        n_min_custom: -1.2,
+        vc_eas: 90.0,
+        vd_eas: 115.0,
+        mc: 0.40,
+        md: 0.48,
+        cl_max: 1.4,
+        cl_min: -0.8,
+        max_altitude: 6000.0,
+        altitude_stations: 3,
+        ..Default::default()
+    };
+    p.settings.aero = AeroMethod::StripTheory;
+    p.settings.strips = 30;
+    p.mass_cases = vec![MassCase::new("Design mass", 2600.0, 0.0, 0.28)];
+    p.mission = vec![MissionSegment::new("Cruise", 3000.0, 0.25, 2600.0, 0.0, 60.0)];
+    p.connectors = default_connectors();
+    p
+}

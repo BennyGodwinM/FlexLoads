@@ -1,0 +1,12 @@
+[package]
+name = "flexloads-cli"
+version.workspace = true
+edition.workspace = true
+description = "Command-line front end for FlexLoads: validation, batch runs, exports"
+
+[[bin]]
+name = "flexloads-cli"
+path = "src/main.rs"
+
+[dependencies]
+flexloads-core = { path = "../flexloads-core" }
