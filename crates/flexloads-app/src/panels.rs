@@ -10,6 +10,7 @@ use flexloads_core::model::*;
 use flexloads_core::solver::CaseType;
 
 pub(crate) mod rotor_panels;
+mod user_cases;
 
 // ---------------------------------------------------------------------------------------------
 // Small editor widgets
@@ -111,7 +112,7 @@ fn combo<T: PartialEq + Copy>(ui: &mut Ui, id: &str, value: &mut T, options: &[(
 }
 
 fn note(ui: &mut Ui, th: &Theme, color: Color32, glyph: &str, text: &str) {
-    egui::Frame::none().fill(th.panel_alt).stroke(Stroke::new(1.0, color.gamma_multiply(0.6))).rounding(Rounding::same(4.0)).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
+    egui::Frame::none().fill(th.panel_alt).stroke(Stroke::new(1.0_f32, color.gamma_multiply(0.6))).rounding(Rounding::same(4.0)).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
         ui.horizontal_top(|ui| {
             ui.label(RichText::new(glyph).font(theme::icon_font(15.0)).color(color));
             ui.add(egui::Label::new(RichText::new(text).size(12.5)).wrap());
@@ -148,7 +149,7 @@ pub(crate) fn tab_strip<T: PartialEq + Copy>(ui: &mut Ui, th: &Theme, current: &
             let p = ui.painter();
             if active {
                 p.rect_filled(rect, Rounding { nw: 4.0, ne: 4.0, sw: 0.0, se: 0.0 }, th.panel_alt);
-                p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(2.0, th.accent));
+                p.line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(2.0_f32, th.accent));
             } else if resp.hovered() {
                 p.rect_filled(rect, Rounding::same(4.0), th.hover);
             }
@@ -202,6 +203,7 @@ impl App {
                 row(ui, 1, icon::CRITERIA, "Design criteria", String::new(), Node::Criteria);
                 row(ui, 1, icon::TABLE, "Mass cases", format!("{}", p.mass_cases.iter().filter(|m| m.enabled).count()), Node::MassCases);
                 row(ui, 1, icon::MISSION, "Mission profile", format!("{}", p.mission.len()), Node::Mission);
+                row(ui, 1, icon::ADD, "User load cases", format!("{}", p.custom_cases.iter().filter(|c| c.enabled).count()), Node::CustomCases);
                 ui.add_space(6.0);
                 row(ui, 0, icon::SETTINGS, "Analysis", String::new(), Node::Settings);
                 row(ui, 1, icon::SETTINGS, "Solver settings", format!("{} strips", p.settings.strips), Node::Settings);
@@ -266,6 +268,7 @@ impl App {
                 Node::Layout => "Rotor Layout",
                 Node::Arms => "Arms",
                 Node::RotorEnvelope => "Flight Envelope",
+                Node::CustomCases => "User Load Cases",
             };
             theme::panel_title(ui, &th, icon::SETTINGS, &format!("Properties - {}", title));
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
@@ -283,6 +286,7 @@ impl App {
                         Node::Mission => self.edit_mission(ui),
                         Node::Settings => self.edit_settings(ui),
                         Node::Connectors => self.edit_connectors(ui),
+                        Node::CustomCases => self.edit_custom_cases(ui),
                         Node::Rotor | Node::Blade | Node::BladeStructure | Node::Layout | Node::Arms | Node::RotorEnvelope => self.edit_rotor(ui),
                     };
                     if changed {
@@ -303,6 +307,7 @@ impl App {
         });
         ui.label("Description");
         changed |= ui.add(egui::TextEdit::multiline(&mut self.project.description).desired_rows(4).desired_width(f32::INFINITY)).changed();
+        changed |= self.edit_vehicle_type(ui);
         theme::section(ui, &th, "Summary");
         let p = &self.project;
         if p.kind != VehicleKind::FixedWing {
@@ -329,16 +334,8 @@ impl App {
 
     fn edit_wing(&mut self, ui: &mut Ui) -> bool {
         let th = self.th;
+        let mut changed = self.edit_planform(ui);
         let w = &mut self.project.wing;
-        theme::section(ui, &th, "Planform");
-        let mut changed = grid(ui, &th, "g_wing", |g| {
-            g.num("Span", &mut w.span, 1.0, "m", 3, "Tip-to-tip span");
-            g.num("Root chord", &mut w.root_chord, 1.0, "m", 3, "Chord on the aircraft centre line");
-            g.num("Tip chord", &mut w.tip_chord, 1.0, "m", 3, "");
-            g.num("Quarter-chord sweep", &mut w.sweep_qc_deg, 1.0, "deg", 2, "Positive aft. Aft sweep couples bending into nose-down twist (wash-out)");
-            g.num("Root incidence", &mut w.root_incidence_deg, 1.0, "deg", 2, "Jig incidence of the root section");
-            g.num("Tip twist", &mut w.tip_twist_deg, 1.0, "deg", 2, "Jig twist of the tip relative to the root, negative = wash-out");
-        });
         theme::section(ui, &th, "Section aerodynamics");
         changed |= grid(ui, &th, "g_wing_aero", |g| {
             g.num("Lift-curve slope", &mut w.cl_alpha, 1.0, "/rad", 3, "Two-dimensional section value; 2 pi = 6.283 for a thin aerofoil");
@@ -352,6 +349,7 @@ impl App {
             g.info("Aspect ratio", format!("{:.2}", w.aspect_ratio()));
             g.info("Taper ratio", format!("{:.3}", w.taper()));
             g.info("Mean aerodynamic chord", format!("{:.3} m", w.mac()));
+            g.info("Quarter-chord sweep, root to tip", format!("{:.1} deg", w.mean_sweep_deg()));
         });
         changed
     }
@@ -551,7 +549,8 @@ impl App {
         let t = &mut self.project.tail;
         theme::section(ui, &th, "Balance");
         let mut changed = grid(ui, &th, "g_tail", |g| {
-            g.num("Tail arm", &mut t.arm, 1.0, "m", 2, "Wing quarter-MAC to the tail aerodynamic centre. Sets the balancing tail load");
+            g.check("Balancing surface", &mut t.enabled, "Tail or canard that trims the aircraft in pitch. Switch off for a tailless aircraft: the wing then carries the whole load and pitch is left untrimmed");
+            g.num("Arm", &mut t.arm, 1.0, "m", 2, "Wing quarter-MAC to the aerodynamic centre of the balancing surface. Positive = tail behind the wing, negative = canard ahead of it");
             g.num("Tail area", &mut t.area, 1.0, "m2", 2, "Used for display only");
         });
         theme::section(ui, &th, "Fuselage (display)");
@@ -618,6 +617,11 @@ impl App {
             g.num("Ude at VC", &mut c.gust_vc, 1.0, "m/s EAS", 2, "50 ft/s = 15.2 m/s");
             g.num("Ude at VD", &mut c.gust_vd, 1.0, "m/s EAS", 2, "25 ft/s = 7.6 m/s");
         });
+        theme::section(ui, &th, "Generated case families");
+        changed |= grid(ui, &th, "g_crit_fam", |g| {
+            g.check("Manoeuvre and level-flight cases", &mut c.include_maneuver_cases, "Corner points of the V-n diagram. Switch every family off to analyse only your own load cases");
+            g.check("Mission flight points", &mut c.include_mission_cases, "1 g, gust and manoeuvre at every mission segment");
+        });
         theme::section(ui, &th, "Roll and aeroelastic clearance");
         changed |= grid(ui, &th, "g_crit_ae", |g| {
             g.check("Include roll cases", &mut c.include_roll_cases, "Two thirds of limit n combined with aileron input");
@@ -641,6 +645,9 @@ impl App {
                     if !rotor {
                         g.num("Wing fuel (total)", &mut m.wing_fuel, 1.0, "kg", 0, "Fuel carried in both wings. Part of the gross mass");
                         g.num("CG position", &mut m.cg_frac_mac, 100.0, "% MAC", 1, "Forward CG raises the balancing tail download and so the wing lift");
+                    } else {
+                        g.num("CG x (aft)", &mut m.cg_x, 1.0, "m", 3, "Centre of gravity in the rotor layout axes. The thrust is shared between the rotors so that it balances about this point");
+                        g.num("CG y (right)", &mut m.cg_y, 1.0, "m", 3, "");
                     }
                 });
                 if ui.button("Remove").clicked() {
@@ -897,13 +904,13 @@ impl App {
                     self.center = match issue.category.as_str() {
                         "Flutter" | "Divergence" | "Aileron reversal" => CenterTab::Stability,
                         "Strength" => CenterTab::Margins,
+                        "Envelope" if res.rotor.is_some() => CenterTab::RotorPerf,
                         "Envelope" => CenterTab::Vn,
                         "Deformation" => CenterTab::View3D,
                         "Blade strength" | "Blade fatigue" | "Aerodynamics" => CenterTab::BladeLoads,
                         "Blade resonance" => CenterTab::FanPlot,
                         "Arm strength" | "Arm resonance" => CenterTab::Airframe,
                         "Performance" => CenterTab::RotorPerf,
-                        "Envelope" if res.rotor.is_some() => CenterTab::RotorPerf,
                         _ => self.center,
                     };
                 }
@@ -1028,6 +1035,7 @@ impl App {
                         CaseType::Roll => "Roll",
                         CaseType::Level => "Level",
                         CaseType::Mission => "Mission",
+                        CaseType::Custom => "User",
                     };
                     let ms_color = if c.min_margin.is_nan() || c.stall_limited {
                         th.muted

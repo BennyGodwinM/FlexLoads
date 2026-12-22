@@ -247,7 +247,7 @@ fn inline(th: &Theme, text: &str, size: f32, color: Color32) -> LayoutJob {
     let code = TextFormat { font_id: FontId::new(size - 1.0, FontFamily::Monospace), color, background: th.panel_alt, ..Default::default() };
     let (mut is_bold, mut is_code) = (false, false);
     let mut buf = String::new();
-    let mut flush = |buf: &mut String, is_bold: bool, is_code: bool, job: &mut LayoutJob| {
+    let flush = |buf: &mut String, is_bold: bool, is_code: bool, job: &mut LayoutJob| {
         if !buf.is_empty() {
             job.append(buf, 0.0, if is_code { code.clone() } else if is_bold { bold.clone() } else { normal.clone() });
             buf.clear();
@@ -311,7 +311,7 @@ pub fn markdown(ui: &mut Ui, th: &Theme, src: &str, id: &str) {
                 code.push(lines[i]);
                 i += 1;
             }
-            egui::Frame::none().fill(th.panel_alt).stroke(Stroke::new(1.0, th.border)).rounding(Rounding::same(4.0)).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
+            egui::Frame::none().fill(th.panel_alt).stroke(Stroke::new(1.0_f32, th.border)).rounding(Rounding::same(4.0)).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
                 ui.label(RichText::new(code.join("\n")).monospace().size(12.5));
             });
@@ -511,7 +511,7 @@ impl App {
                     let current = i == si;
                     let frame = egui::Frame::none()
                         .fill(if current { th.accent_soft } else { th.panel })
-                        .stroke(Stroke::new(1.0, if current { th.accent } else { th.border }))
+                        .stroke(Stroke::new(1.0_f32, if current { th.accent } else { th.border }))
                         .rounding(Rounding::same(5.0))
                         .inner_margin(egui::Margin::same(8.0));
                     let resp = frame

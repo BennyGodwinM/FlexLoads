@@ -17,6 +17,8 @@ use serde::{Deserialize, Serialize};
 use std::f64::consts::PI;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+pub use crate::rotor_cases::{build_cases, trim_shares};
+
 // ---------------------------------------------------------------------------------------------
 // Input model
 // ---------------------------------------------------------------------------------------------
@@ -196,11 +198,14 @@ pub struct ArmSpec {
     pub motor_mass: f64,
     /// Radius of the centre body; the arm is clamped there.
     pub hub_radius: f64,
+    /// The rotors sit on arms that are checked for strength and resonance. Switch off for a
+    /// rotor carried on a mast or directly on the body.
+    pub enabled: bool,
 }
 
 impl Default for ArmSpec {
     fn default() -> Self {
-        ArmSpec { outer_diameter: 0.020, wall_thickness: 0.0015, e_modulus: 70.0e9, density: 1600.0, allowable_stress: 600.0e6, motor_mass: 0.16, hub_radius: 0.06 }
+        ArmSpec { outer_diameter: 0.020, wall_thickness: 0.0015, e_modulus: 70.0e9, density: 1600.0, allowable_stress: 600.0e6, motor_mass: 0.16, hub_radius: 0.06, enabled: true }
     }
 }
 
@@ -239,12 +244,17 @@ pub struct RotorEnvelope {
     pub ultimate_factor: f64,
     /// Rotor overspeed as a factor on nominal speed (collective-controlled rotors).
     pub overspeed: f64,
+    /// Add the one-rotor-inoperative case wherever the remaining rotors can balance it.
     pub rotor_out: bool,
+    /// Never-exceed speed as a factor on the maximum level speed; 1 or less adds no VNE case.
+    pub vne_factor: f64,
+    /// Generate the standard case set. Switch off to analyse only the user's own cases.
+    pub standard_cases: bool,
 }
 
 impl Default for RotorEnvelope {
     fn default() -> Self {
-        RotorEnvelope { v_max: 20.0, n_max: 2.0, n_min: 0.3, gust_w: 6.0, max_altitude: 3000.0, altitude_stations: 2, control_fraction: 0.4, drag_area: 0.04, ultimate_factor: 1.5, overspeed: 1.1, rotor_out: true }
+        RotorEnvelope { v_max: 20.0, n_max: 2.0, n_min: 0.3, gust_w: 6.0, max_altitude: 3000.0, altitude_stations: 2, control_fraction: 0.4, drag_area: 0.04, ultimate_factor: 1.5, overspeed: 1.1, rotor_out: false, vne_factor: 1.0, standard_cases: true }
     }
 }
 
@@ -303,8 +313,10 @@ impl RotorSystem {
     pub fn longest_arm(&self) -> (usize, f64) {
         (0..self.rotors.len()).map(|i| (i, self.arm_length(i))).fold((0, 0.0), |a, b| if b.1 > a.1 { b } else { a })
     }
-    pub fn has_arms(&self, kind: VehicleKind) -> bool {
-        kind == VehicleKind::Multirotor && self.longest_arm().1 > 1e-3
+    /// Arms are checked when the user keeps them switched on and at least one rotor sits away
+    /// from the body. The vehicle type plays no part in it.
+    pub fn has_arms(&self) -> bool {
+        self.arm.enabled && self.longest_arm().1 > 1e-3
     }
 
     pub fn validate(&self, e: &mut Vec<String>) {
@@ -312,11 +324,11 @@ impl RotorSystem {
         if b.radius <= 0.0 || b.chord_root <= 0.0 || b.chord_tip <= 0.0 {
             e.push("Rotor radius and blade chords must be positive.".into());
         }
-        if b.n_blades < 2 || b.n_blades > 8 {
-            e.push("The rotor needs between 2 and 8 blades.".into());
+        if b.n_blades < 1 {
+            e.push("The rotor needs at least one blade.".into());
         }
-        if !(0.0..=0.5).contains(&b.root_cutout) {
-            e.push("Blade root cut-out must lie between 0 and 50 % radius.".into());
+        if !(0.0..0.95).contains(&b.root_cutout) {
+            e.push("Blade root cut-out must lie between 0 and 95 % radius.".into());
         }
         if b.cl_alpha <= 0.0 || b.cl_max <= 0.0 {
             e.push("Blade lift-curve slope and CL max must be positive.".into());
@@ -350,13 +362,13 @@ impl RotorSystem {
             e.push("Azimuth steps per revolution must be between 24 and 360.".into());
         }
         let v = &self.envelope;
-        if v.n_max < 1.0 || v.n_min > 1.0 {
-            e.push("Rotorcraft load factors must bracket 1 g (n max >= 1 >= n min).".into());
+        if v.n_max < v.n_min {
+            e.push("Maximum load factor must not be below the minimum load factor.".into());
         }
-        if v.ultimate_factor < 1.0 {
-            e.push("Ultimate factor must be at least 1.".into());
+        if v.ultimate_factor <= 0.0 {
+            e.push("Ultimate factor must be positive.".into());
         }
-        if self.arm.outer_diameter <= 0.0 || self.arm.wall_thickness <= 0.0 || 2.0 * self.arm.wall_thickness > self.arm.outer_diameter {
+        if self.arm.enabled && (self.arm.outer_diameter <= 0.0 || self.arm.wall_thickness <= 0.0 || 2.0 * self.arm.wall_thickness > self.arm.outer_diameter) {
             e.push("Arm tube needs a positive diameter and a wall no thicker than its radius.".into());
         }
     }
@@ -953,6 +965,8 @@ pub enum RotorCaseKind {
     Control,
     RotorOut,
     Overspeed,
+    /// A case entered by the user.
+    Custom,
 }
 
 impl RotorCaseKind {
@@ -965,6 +979,7 @@ impl RotorCaseKind {
             RotorCaseKind::Control => "Control",
             RotorCaseKind::RotorOut => "Rotor out",
             RotorCaseKind::Overspeed => "Overspeed",
+            RotorCaseKind::Custom => "Custom",
         }
     }
 }
@@ -1041,104 +1056,18 @@ pub struct RotorCase {
     pub stall_frac: f64,
     /// The demanded thrust cannot be produced; the case is outside the achievable envelope.
     pub limited: bool,
+    /// The demanded thrust is beyond what the rotor can deliver, so the case was solved at the
+    /// highest thrust it reaches; `nz_reached` is the load factor that corresponds to it.
+    pub capped: bool,
+    pub nz_reached: f64,
+    /// Thrust the case asked for before any cap.
+    pub thrust_demand: f64,
     pub arm: Option<ArmLoads>,
 }
 
-fn altitudes(v: &RotorEnvelope) -> Vec<f64> {
+pub(crate) fn altitudes(v: &RotorEnvelope) -> Vec<f64> {
     let n = v.altitude_stations.max(1);
     (0..n).map(|i| if n == 1 { 0.0 } else { v.max_altitude * i as f64 / (n - 1) as f64 }).collect()
-}
-
-/// Least-norm thrust distribution with rotor `out` failed: total thrust 1, no rolling or
-/// pitching moment. Returns the thrust share of every rotor (zero for the failed one).
-pub fn rotor_out_shares(rotors: &[RotorMount], out: usize) -> Option<Vec<f64>> {
-    let live: Vec<usize> = (0..rotors.len()).filter(|&i| i != out).collect();
-    let row = |k: usize, i: usize| match k {
-        0 => 1.0,
-        1 => rotors[i].y,
-        _ => rotors[i].x,
-    };
-    let mut aat = Mat::zeros(3, 3);
-    for a in 0..3 {
-        for b in 0..3 {
-            aat[(a, b)] = live.iter().map(|&i| row(a, i) * row(b, i)).sum();
-        }
-    }
-    let lam = Lu::new(&aat).solve(&[1.0, 0.0, 0.0]);
-    if lam.iter().any(|v| !v.is_finite()) {
-        return None;
-    }
-    let mut shares = vec![0.0; rotors.len()];
-    for &i in &live {
-        shares[i] = (0..3).map(|k| row(k, i) * lam[k]).sum();
-    }
-    let total: f64 = shares.iter().sum();
-    ((total - 1.0).abs() < 1e-6).then_some(shares)
-}
-
-pub fn build_cases(p: &Project) -> Vec<CaseDef> {
-    let sys = &p.rotor;
-    let v = &sys.envelope;
-    let n = sys.rotors.len().max(1);
-    let multi = p.kind == VehicleKind::Multirotor;
-    let (long, _) = sys.longest_arm();
-    let all = if n == 1 { sys.rotors[0].name.clone() } else { "all rotors".to_string() };
-    let mut out = Vec::new();
-    for (mi, mc) in p.mass_cases.iter().filter(|m| m.enabled).enumerate() {
-        for (ai, alt) in altitudes(v).into_iter().enumerate() {
-            let mut add = |label: &str, kind, speed: f64, nz: f64, gust: f64, rotor: &str, idx: usize, share: f64, rpm_factor: f64, untrimmed: bool| {
-                out.push(CaseDef { label: label.into(), kind, mass_name: mc.name.clone(), gross_mass: mc.gross_mass, altitude: alt, speed, nz, gust, rotor: rotor.into(), rotor_index: idx, share, rpm_factor, untrimmed });
-            };
-            let eq = 1.0 / n as f64;
-            use RotorCaseKind::*;
-            add("HOVER 1g", Hover, 0.0, 1.0, 0.0, &all, long, eq, 1.0, false);
-            add("HOVER +n", Maneuver, 0.0, v.n_max, 0.0, &all, long, eq, 1.0, false);
-            add("HOVER -n", Maneuver, 0.0, v.n_min, 0.0, &all, long, eq, 1.0, false);
-            add("FWD 0.5 VH 1g", Forward, 0.5 * v.v_max, 1.0, 0.0, &all, long, eq, 1.0, false);
-            add("FWD VH 1g", Forward, v.v_max, 1.0, 0.0, &all, long, eq, 1.0, false);
-            add("FWD VH +n", Maneuver, v.v_max, v.n_max, 0.0, &all, long, eq, 1.0, false);
-            add("FWD VH -n", Maneuver, v.v_max, v.n_min, 0.0, &all, long, eq, 1.0, false);
-            if !multi {
-                add("FWD VNE 1g", Forward, 1.1 * v.v_max, 1.0, 0.0, &all, long, eq, 1.0, false);
-            }
-            if v.gust_w > 0.0 {
-                add("GUST up, hover", Gust, 0.0, 1.0, v.gust_w, &all, long, eq, 1.0, false);
-                add("GUST down, hover", Gust, 0.0, 1.0, -v.gust_w, &all, long, eq, 1.0, false);
-                add("GUST up, VH", Gust, v.v_max, 1.0, v.gust_w, &all, long, eq, 1.0, false);
-                add("GUST down, VH", Gust, v.v_max, 1.0, -v.gust_w, &all, long, eq, 1.0, false);
-            }
-            if multi && n > 1 && v.control_fraction > 0.0 {
-                let f = v.control_fraction;
-                add("CTRL max, hover", Control, 0.0, 1.0, 0.0, "high-thrust rotor", long, eq * (1.0 + f), 1.0, false);
-                add("CTRL min, hover", Control, 0.0, 1.0, 0.0, "low-thrust rotor", long, eq * (1.0 - f).max(0.05), 1.0, false);
-                add("CTRL max, VH", Control, v.v_max, 1.0, 0.0, "high-thrust rotor", long, eq * (1.0 + f), 1.0, false);
-            }
-            if multi && n >= 6 && v.rotor_out {
-                // The most heavily loaded surviving rotor over every single failure.
-                let mut worst: Option<(f64, usize, usize)> = None;
-                for k in 0..n {
-                    if let Some(sh) = rotor_out_shares(&sys.rotors, k) {
-                        for (i, s) in sh.iter().enumerate() {
-                            if worst.map_or(true, |w| *s > w.0) {
-                                worst = Some((*s, i, k));
-                            }
-                        }
-                    }
-                }
-                if let Some((s, i, k)) = worst {
-                    add(&format!("ROTOR OUT ({})", sys.rotors[k].name), RotorOut, 0.0, 1.0, 0.0, &sys.rotors[i].name, i, s, 1.0, false);
-                }
-            }
-            if sys.control == RotorControl::CollectiveCyclic {
-                if v.overspeed > 1.0 {
-                    add("OVERSPEED 1g", Overspeed, 0.0, 1.0, 0.0, &all, long, eq, v.overspeed, false);
-                }
-            } else if mi == 0 && ai == 0 {
-                add("MAX RPM static", Overspeed, 0.0, 1.0, 0.0, &all, long, eq, 1.0, true);
-            }
-        }
-    }
-    out
 }
 
 fn arm_loads(sys: &RotorSystem, rotor: usize, nz: f64, thrust: f64, torque: f64, h_force: f64, hub_moment: f64) -> ArmLoads {
@@ -1197,6 +1126,44 @@ pub fn solve_case(p: &Project, bm: &BladeModel, def: &CaseDef, id: usize) -> Res
         }
         RotorControl::CollectiveCyclic => trim_collective(sys, bm, flow, sys.rpm * def.rpm_factor * PI / 30.0, target, hover_share)?,
     };
+    let demand = target;
+    let mut capped = false;
+    if tr.limited && !def.untrimmed {
+        match sys.control {
+            RotorControl::CollectiveCyclic => {
+                // Beyond the lifting limit. Bisect for the highest thrust the rotor trims at
+                // with less than 30 % of the disc stalled: that state can be flown, and it is
+                // the one that loads the blades when the pilot asks for more.
+                let omega = sys.rpm * def.rpm_factor * PI / 30.0;
+                let (mut lo, mut hi) = (0.0f64, 1.0f64);
+                let mut best: Option<(f64, Trimmed)> = None;
+                for _ in 0..7 {
+                    let f = 0.5 * (lo + hi);
+                    let t = trim_collective(sys, bm, flow, omega, f * demand, hover_share)?;
+                    if t.limited {
+                        hi = f;
+                    } else {
+                        lo = f;
+                        best = Some((f, t));
+                    }
+                }
+                if let Some((f, t)) = best {
+                    target = f * demand;
+                    tr = t;
+                    capped = true;
+                }
+            }
+            RotorControl::FixedPitchRpm => {
+                // At maximum drive speed the rotor is in a state it can really be in: keep it.
+                if tr.controls.omega >= 0.999 * sys.rpm_max * PI / 30.0 && tr.response.thrust > 0.0 && tr.response.thrust < demand {
+                    target = tr.response.thrust;
+                    tr.limited = false;
+                    capped = true;
+                }
+            }
+        }
+    }
+    let nz_reached = if capped && demand.abs() > 1e-9 { def.nz * target / demand } else { def.nz };
     if def.gust != 0.0 {
         // The gust arrives faster than the controls react: same controls, changed through-flow.
         let gf = Flow { vz: flow.vz - def.gust, ..flow };
@@ -1236,6 +1203,9 @@ pub fn solve_case(p: &Project, bm: &BladeModel, def: &CaseDef, id: usize) -> Res
         tip_psi: r.tip_psi.clone(),
         stall_frac: r.stall_frac,
         limited: tr.limited,
+        capped,
+        nz_reached,
+        thrust_demand: demand,
         min_margin: f64::MAX,
         ..Default::default()
     };
@@ -1257,8 +1227,8 @@ pub fn solve_case(p: &Project, bm: &BladeModel, def: &CaseDef, id: usize) -> Res
         case.alt_strain.push(alt);
         case.margin.push(margin);
     }
-    if sys.has_arms(p.kind) {
-        case.arm = Some(arm_loads(sys, def.rotor_index, def.nz, case.thrust, case.torque, case.h_force, case.hub_moment));
+    if sys.has_arms() {
+        case.arm = Some(arm_loads(sys, def.rotor_index, nz_reached, case.thrust, case.torque, case.h_force, case.hub_moment));
     }
     Ok(case)
 }
@@ -1360,7 +1330,7 @@ fn fan_plot(sys: &RotorSystem, bm: &BladeModel) -> Result<FanPlot, String> {
 
 fn sweep_point(x: f64, c: &RotorCase) -> SweepPoint {
     let vib = c.bend_max.iter().zip(&c.bend_min).map(|(a, b)| 0.5 * (a - b)).fold(0.0, f64::max);
-    SweepPoint { x, thrust: c.thrust, power: c.power, rpm: c.rpm, collective_deg: c.collective_deg, figure_of_merit: c.figure_of_merit, hub_moment: c.hub_moment, vib_bending: vib, limited: c.limited }
+    SweepPoint { x, thrust: c.thrust, power: c.power, rpm: c.rpm, collective_deg: c.collective_deg, figure_of_merit: c.figure_of_merit, hub_moment: c.hub_moment, vib_bending: vib, limited: c.limited || c.capped }
 }
 
 /// Solves every rotor load case, envelopes the blade loads and lists the findings.
@@ -1371,10 +1341,10 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
     let bm = BladeModel::new(blade, sys.elements);
     let defs = build_cases(p);
     if defs.is_empty() {
-        return Err("No load cases: enable at least one mass case.".into());
+        return Err("No load cases: enable at least one mass case, and either keep the standard cases on or add a case of your own.".into());
     }
     // Performance sweeps ride along as extra cases.
-    let base = &defs[0];
+    let base = &crate::rotor_cases::reference_case(p).unwrap_or_else(|| defs[0].clone());
     let n_sweep = 9;
     let mut extra = Vec::new();
     for i in 0..n_sweep {
@@ -1453,7 +1423,7 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
         res.rpm_min = sys.rpm;
         res.rpm_max = sys.rpm;
     }
-    if sys.has_arms(p.kind) {
+    if sys.has_arms() {
         let (_, l) = sys.longest_arm();
         res.arm_length = l;
         res.arm_mass = sys.arm.mass_per_length() * l;
@@ -1503,7 +1473,18 @@ fn build_issues(p: &Project, res: &RotorResults) -> Vec<Issue> {
             Severity::Warning,
             "Envelope",
             format!("{} case(s) demand more thrust than the rotor can produce", limited.len()),
-            format!("First: {} asks for {:.1} N per rotor and gets {:.1} N; {}. These cases stay in the table but are excluded from the loads envelope. Either the load factor is not reachable in flight, or the rotor is too small for it.", name(c), c.thrust_target, c.thrust, why),
+            format!("First: {} asks for {:.1} N per rotor and gets {:.1} N; {}. These cases stay in the table but are excluded from the loads envelope. Either the load factor is not reachable in flight, or the rotor is too small for it.", name(c), c.thrust_demand, c.thrust, why),
+            Some(c.id),
+        );
+    }
+    let capped: Vec<&RotorCase> = res.cases.iter().filter(|c| c.capped && !c.limited).collect();
+    if let Some(c) = capped.iter().min_by(|a, b| (a.nz_reached / a.def.nz).partial_cmp(&(b.nz_reached / b.def.nz)).unwrap()) {
+        let why = if sys.control == RotorControl::FixedPitchRpm { "the drive is at its maximum speed" } else { "about 30 % of the disc is at section CL max, taken here as the lifting limit" };
+        add(
+            Severity::Warning,
+            "Envelope",
+            format!("{} case(s) are rotor-limited: the rotor reaches {:+.2} g where {:+.2} g is asked", capped.len(), c.nz_reached, c.def.nz),
+            format!("Largest shortfall: {} asks for {:.1} N per rotor and the rotor delivers {:.1} N; {}. These cases are solved at the thrust the rotor reaches and stay in the loads envelope, because that is the hardest the blades can be loaded in that condition. If the load factor must be met, the rotor needs more blade area, speed or diameter.", name(c), c.thrust_demand, c.thrust, why),
             Some(c.id),
         );
     }
@@ -1555,7 +1536,7 @@ fn build_issues(p: &Project, res: &RotorResults) -> Vec<Issue> {
         }
     }
     // Arms.
-    if sys.has_arms(p.kind) {
+    if sys.has_arms() {
         if let Some((c, a)) = flyable.iter().filter_map(|c| c.arm.as_ref().map(|a| (*c, a))).filter(|x| x.1.margin.is_finite()).min_by(|a, b| a.1.margin.partial_cmp(&b.1.margin).unwrap()) {
             let detail = format!("Case {}, rotor thrust {:.1} N. Root bending {:.2} N m vertical and {:.2} N m in-plane, torsion {:.2} N m, combined stress {:.0} MPa at limit; checked at {:.2} x limit against {:.0} MPa. Tip deflection {:.1} mm.", name(c), c.thrust, a.bend_vertical, a.bend_inplane, a.torsion, a.stress / 1e6, v.ultimate_factor, sys.arm.allowable_stress / 1e6, a.tip_deflection * 1000.0);
             if a.margin < 0.0 {
@@ -1588,8 +1569,22 @@ fn build_issues(p: &Project, res: &RotorResults) -> Vec<Issue> {
             Some(c.id),
         );
     }
-    if p.kind == VehicleKind::Multirotor && sys.rotors.len() < 6 && v.rotor_out {
-        add(Severity::Info, "Envelope", "No rotor-out case: fewer than six rotors".into(), "With four rotors the loss of one cannot be balanced in thrust and moments at once, so no surviving-rotor load case is generated.".into(), None);
+    let has_out_case = res.cases.iter().any(|c| c.def.kind == RotorCaseKind::RotorOut);
+    if v.rotor_out && v.standard_cases && sys.rotors.len() >= 2 && !has_out_case {
+        add(Severity::Info, "Envelope", "No rotor-out case: no single failure can be balanced".into(), "With this layout the remaining rotors cannot hold thrust, roll and pitch together after any single rotor failure without a rotor being asked for negative thrust, so no surviving-rotor load case is generated.".into(), None);
+    } else if has_out_case {
+        add(Severity::Info, "Envelope", "The rotor-out case balances thrust, roll and pitch only".into(), "Yaw is not part of the balance. With few rotors the surviving set usually cannot hold heading as well, so read the case as a load condition, not as proof that the vehicle stays controllable.".into(), None);
+    }
+    for mc in p.mass_cases.iter().filter(|m| m.enabled) {
+        let a = trim_shares(&sys.rotors, (mc.cg_x, mc.cg_y), None);
+        if !a.balanced {
+            add(Severity::Warning, "Layout", format!("Rotor thrust alone cannot balance mass case '{}' about its centre of gravity", mc.name), "All rotors sit on one point or one line that does not pass through the centre of gravity. The remaining moment has to come from hub moment (cyclic pitch), a tail rotor or another surface, none of which this model computes. Blade loads are solved for the thrust shares that balance what can be balanced.".into(), None);
+        } else if !a.all_lifting {
+            add(Severity::Warning, "Layout", format!("Mass case '{}' needs negative thrust from at least one rotor", mc.name), "The centre of gravity lies outside the area the rotors can balance with all of them lifting. Move the centre of gravity or the rotors; the affected cases show up as thrust-limited.".into(), None);
+        }
+    }
+    for (title, detail) in p.advisories() {
+        add(Severity::Warning, "Inputs", title, detail, None);
     }
     out.sort_by(|a, b| b.severity.cmp(&a.severity));
     out
@@ -1643,8 +1638,8 @@ pub fn helicopter_system() -> RotorSystem {
         rpm: 424.0,
         rpm_max: 424.0,
         rotors: vec![RotorMount { name: "Main rotor".into(), ..Default::default() }],
-        arm: ArmSpec::default(),
-        envelope: RotorEnvelope { v_max: 65.0, n_max: 2.5, n_min: 0.0, gust_w: 9.1, max_altitude: 3000.0, altitude_stations: 2, control_fraction: 0.0, drag_area: 1.3, ultimate_factor: 1.5, overspeed: 1.08, rotor_out: false },
+        arm: ArmSpec { enabled: false, ..Default::default() },
+        envelope: RotorEnvelope { v_max: 65.0, n_max: 2.5, n_min: 0.0, gust_w: 9.1, max_altitude: 3000.0, altitude_stations: 2, control_fraction: 0.0, drag_area: 1.3, ultimate_factor: 1.5, overspeed: 1.08, rotor_out: false, vne_factor: 1.1, standard_cases: true },
         elements: 24,
         modes: 4,
         azimuth_steps: 72,
@@ -1658,8 +1653,8 @@ pub fn hexacopter_system() -> RotorSystem {
         rpm: 2400.0,
         rpm_max: 4200.0,
         rotors: ring_layout(6, 0.72, 30.0),
-        arm: ArmSpec { outer_diameter: 0.030, wall_thickness: 0.0015, e_modulus: 90.0e9, density: 1600.0, allowable_stress: 600.0e6, motor_mass: 0.62, hub_radius: 0.14 },
-        envelope: RotorEnvelope { v_max: 18.0, n_max: 1.8, n_min: 0.4, gust_w: 7.0, max_altitude: 3000.0, altitude_stations: 2, control_fraction: 0.3, drag_area: 0.22, ultimate_factor: 1.5, overspeed: 1.0, rotor_out: true },
+        arm: ArmSpec { outer_diameter: 0.030, wall_thickness: 0.0015, e_modulus: 90.0e9, density: 1600.0, allowable_stress: 600.0e6, motor_mass: 0.62, hub_radius: 0.14, enabled: true },
+        envelope: RotorEnvelope { v_max: 18.0, n_max: 1.8, n_min: 0.4, gust_w: 7.0, max_altitude: 3000.0, altitude_stations: 2, control_fraction: 0.3, drag_area: 0.22, ultimate_factor: 1.5, overspeed: 1.0, rotor_out: true, vne_factor: 1.0, standard_cases: true },
         ..Default::default()
     }
 }

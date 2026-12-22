@@ -88,7 +88,7 @@ fn chip(ui: &mut Ui, th: &Theme, color: Color32, label: &str, value: String) {
     let b = ui.painter().layout_no_wrap(value, theme::bold(12.5), th.text);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(a.size().x + b.size().x + 40.0, 26.0), egui::Sense::hover());
     let p = ui.painter();
-    p.rect(rect, Rounding::same(4.0), th.panel_alt, Stroke::new(1.0, th.border));
+    p.rect(rect, Rounding::same(4.0), th.panel_alt, Stroke::new(1.0_f32, th.border));
     p.circle_filled(rect.left_center() + Vec2::new(12.0, 0.0), 4.0, color);
     let x = rect.min.x + 22.0;
     p.galley(egui::pos2(x, rect.center().y - 0.5 * a.size().y), a.clone(), th.muted);
@@ -102,6 +102,7 @@ fn type_name(t: CaseType) -> &'static str {
         CaseType::Roll => "Roll",
         CaseType::Level => "Level flight",
         CaseType::Mission => "Mission",
+        CaseType::Custom => "User case",
     }
 }
 
@@ -112,6 +113,7 @@ fn case_color(t: CaseType) -> Color32 {
         CaseType::Roll => SERIES[2],
         CaseType::Level => SERIES[7],
         CaseType::Mission => SERIES[4],
+        CaseType::Custom => SERIES[5],
     }
 }
 
@@ -183,7 +185,7 @@ impl App {
                 strip(ui, &th, &mut self.center, &tabs);
             }
             let margin = if self.center == CenterTab::View3D { 0.0 } else { 10.0 };
-            egui::Frame::none().fill(th.panel).stroke(Stroke::new(1.0, th.border)).inner_margin(egui::Margin::same(margin)).show(ui, |ui| {
+            egui::Frame::none().fill(th.panel).stroke(Stroke::new(1.0_f32, th.border)).inner_margin(egui::Margin::same(margin)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 5.0;
                 ui.set_min_size(ui.available_size());
                 match self.center {
@@ -292,12 +294,12 @@ impl App {
                 let mut mn = v.man_n.clone();
                 mv.push(v.man_v[0]);
                 mn.push(v.man_n[0]);
-                pu.line(Line::new(pts(mv, mn)).color(SERIES[0]).width(2.2).name("Maneuver envelope"));
-                pu.line(Line::new(pts(v.gust_v.clone(), v.gust_pos_n.clone())).color(SERIES[1]).width(1.6).style(LineStyle::dashed_loose()).name("Gust lines"));
-                pu.line(Line::new(pts(v.gust_v.clone(), v.gust_neg_n.clone())).color(SERIES[1]).width(1.6).style(LineStyle::dashed_loose()));
-                pu.hline(HLine::new(1.0).color(th.muted.gamma_multiply(0.5)).width(1.0));
+                pu.line(Line::new(pts(mv, mn)).color(SERIES[0]).width(2.2_f32).name("Maneuver envelope"));
+                pu.line(Line::new(pts(v.gust_v.clone(), v.gust_pos_n.clone())).color(SERIES[1]).width(1.6_f32).style(LineStyle::dashed_loose()).name("Gust lines"));
+                pu.line(Line::new(pts(v.gust_v.clone(), v.gust_neg_n.clone())).color(SERIES[1]).width(1.6_f32).style(LineStyle::dashed_loose()));
+                pu.hline(HLine::new(1.0).color(th.muted.gamma_multiply(0.5)).width(1.0_f32));
                 for (name, speed) in [("VS1", v.vs1), ("VA", v.va), ("VB", v.vb), ("VC", v.vc), ("VD", v.vd)] {
-                    pu.vline(VLine::new(speed).color(th.muted.gamma_multiply(0.45)).width(1.0).style(LineStyle::dotted_dense()));
+                    pu.vline(VLine::new(speed).color(th.muted.gamma_multiply(0.45)).width(1.0_f32).style(LineStyle::dotted_dense()));
                     pu.text(Text::new(PlotPoint::new(speed, v.n_min - 0.35), RichText::new(name).size(12.0)).color(th.muted));
                 }
                 let mut hit = Vec::new();
@@ -306,20 +308,21 @@ impl App {
                     (CaseType::Gust, "Gust cases", MarkerShape::Diamond),
                     (CaseType::Roll, "Roll cases", MarkerShape::Square),
                     (CaseType::Level, "Level flight", MarkerShape::Up),
+                    (CaseType::Custom, "User cases", MarkerShape::Cross),
                 ] {
                     let flyable: Vec<[f64; 2]> = cases.iter().filter(|c| c.case.case_type == t && !c.stall_limited).map(|c| [c.case.veas, c.case.nz]).collect();
                     let stalled: Vec<[f64; 2]> = cases.iter().filter(|c| c.case.case_type == t && c.stall_limited).map(|c| [c.case.veas, c.case.nz]).collect();
                     if !flyable.is_empty() {
-                        pu.points(Points::new(PlotPoints::from(flyable)).color(case_color(t)).radius(5.0).shape(shape).name(name));
+                        pu.points(Points::new(PlotPoints::from(flyable)).color(case_color(t)).radius(5.0_f32).shape(shape).name(name));
                     }
                     if !stalled.is_empty() {
-                        pu.points(Points::new(PlotPoints::from(stalled)).color(case_color(t)).radius(5.0).shape(shape).filled(false).name("Stall-limited"));
+                        pu.points(Points::new(PlotPoints::from(stalled)).color(case_color(t)).radius(5.0_f32).shape(shape).filled(false).name("Stall-limited"));
                     }
                 }
                 for c in &cases {
                     hit.push((c.case.veas, c.case.nz, c.case.id));
                     if current == Some(c.case.id) {
-                        pu.points(Points::new(PlotPoints::from(vec![[c.case.veas, c.case.nz]])).color(th.error).radius(9.0).shape(MarkerShape::Circle).filled(false).name("Selected case"));
+                        pu.points(Points::new(PlotPoints::from(vec![[c.case.veas, c.case.nz]])).color(th.error).radius(9.0_f32).shape(MarkerShape::Circle).filled(false).name("Selected case"));
                     }
                 }
                 pick(pu, &hit)
@@ -387,31 +390,31 @@ impl App {
                     pu.line(Line::new(pts(yn.clone(), k(lo))).color(band).style(LineStyle::dashed_dense()));
                 };
                 match i {
-                    0 => pu.line(Line::new(pts(ym.clone(), c.lift.iter().map(|l| l / mesh.dy / 1000.0))).color(SERIES[0]).width(2.0).name("Lift")),
+                    0 => pu.line(Line::new(pts(ym.clone(), c.lift.iter().map(|l| l / mesh.dy / 1000.0))).color(SERIES[0]).width(2.0_f32).name("Lift")),
                     1 => {
                         envelope(pu, &env.max_shear, &env.min_shear);
-                        pu.line(Line::new(pts(yn.clone(), k(&c.shear))).color(SERIES[0]).width(2.0).name("Shear"));
+                        pu.line(Line::new(pts(yn.clone(), k(&c.shear))).color(SERIES[0]).width(2.0_f32).name("Shear"));
                     }
                     2 => {
                         envelope(pu, &env.max_bending, &env.min_bending);
-                        pu.line(Line::new(pts(yn.clone(), k(&c.bending))).color(SERIES[3]).width(2.0).name("Bending"));
+                        pu.line(Line::new(pts(yn.clone(), k(&c.bending))).color(SERIES[3]).width(2.0_f32).name("Bending"));
                     }
                     3 => {
-                        pu.line(Line::new(pts(ym.clone(), c.cl_section.clone())).color(SERIES[2]).width(2.0).name("Section CL"));
+                        pu.line(Line::new(pts(ym.clone(), c.cl_section.clone())).color(SERIES[2]).width(2.0_f32).name("Section CL"));
                         let sign = if c.max_section_cl < 0.0 { -1.0 } else { 1.0 };
                         pu.hline(HLine::new(sign * cl_max).color(th.error).style(LineStyle::dashed_loose()).name("Section CL max"));
                     }
                     4 => {
                         envelope(pu, &env.max_torque, &env.min_torque);
-                        pu.line(Line::new(pts(yn.clone(), k(&c.torque))).color(SERIES[4]).width(2.0).name("Torque"));
+                        pu.line(Line::new(pts(yn.clone(), k(&c.torque))).color(SERIES[4]).width(2.0_f32).name("Torque"));
                     }
                     _ => {
-                        pu.line(Line::new(pts(yn.clone(), c.deflection.clone())).color(SERIES[0]).width(2.0).name("Deflection [m]"));
-                        pu.line(Line::new(pts(yn.clone(), c.node_twist.iter().map(|t| t.to_degrees()))).color(SERIES[1]).width(2.0).name("Twist [deg]"));
+                        pu.line(Line::new(pts(yn.clone(), c.deflection.clone())).color(SERIES[0]).width(2.0_f32).name("Deflection [m]"));
+                        pu.line(Line::new(pts(yn.clone(), c.node_twist.iter().map(|t| t.to_degrees()))).color(SERIES[1]).width(2.0_f32).name("Twist [deg]"));
                     }
                 }
                 if let Some(y) = station_y {
-                    pu.vline(VLine::new(y).color(th.error.gamma_multiply(0.6)).width(1.0));
+                    pu.vline(VLine::new(y).color(th.error.gamma_multiply(0.6)).width(1.0_f32));
                 }
             });
         });
@@ -458,12 +461,12 @@ impl App {
                             format!("{}\ny = {:.2} m, value {:.1}\nmax: {}\nmin: {}", name, p.x, p.y, who(hc[kk]), who(lc[kk]))
                         })
                         .show(ui, |pu| {
-                            pu.line(Line::new(pts(yn.clone(), k(hi))).color(color).width(2.2).name("Maximum"));
-                            pu.line(Line::new(pts(yn.clone(), k(lo))).color(color).width(2.2).style(LineStyle::dashed_dense()).name("Minimum"));
+                            pu.line(Line::new(pts(yn.clone(), k(hi))).color(color).width(2.2_f32).name("Maximum"));
+                            pu.line(Line::new(pts(yn.clone(), k(lo))).color(color).width(2.2_f32).style(LineStyle::dashed_dense()).name("Minimum"));
                             if let Some(v) = cur {
-                                pu.line(Line::new(pts(yn.clone(), k(v))).color(th.muted).width(1.4).name("Selected case"));
+                                pu.line(Line::new(pts(yn.clone(), k(v))).color(th.muted).width(1.4_f32).name("Selected case"));
                             }
-                            pu.vline(VLine::new(yn[station]).color(th.error.gamma_multiply(0.6)).width(1.0));
+                            pu.vline(VLine::new(yn[station]).color(th.error.gamma_multiply(0.6)).width(1.0_f32));
                             if pu.response().clicked() {
                                 pu.pointer_coordinate().map(|p| yn.iter().enumerate().min_by(|a, b| (a.1 - p.x).abs().partial_cmp(&(b.1 - p.x).abs()).unwrap()).map(|x| x.0).unwrap_or(0))
                             } else {
@@ -489,22 +492,22 @@ impl App {
                 let hull = convex_hull(&tx, &by);
                 let size = Vec2::new(right_w, (page.rest(ui).y - 6.0).max(160.0));
                 let out = plot("potato", "Torque [kN m]", "Bending moment [kN m]", size).show(ui, |pu| {
-                    for t in [CaseType::Maneuver, CaseType::Gust, CaseType::Roll, CaseType::Level, CaseType::Mission] {
+                    for t in [CaseType::Maneuver, CaseType::Gust, CaseType::Roll, CaseType::Level, CaseType::Mission, CaseType::Custom] {
                         let p: Vec<[f64; 2]> = flyable.iter().enumerate().filter(|(_, c)| c.case.case_type == t).map(|(i, _)| [tx[i], by[i]]).collect();
                         if !p.is_empty() {
-                            pu.points(Points::new(PlotPoints::from(p)).color(case_color(t).gamma_multiply(0.75)).radius(2.6).name(type_name(t)));
+                            pu.points(Points::new(PlotPoints::from(p)).color(case_color(t).gamma_multiply(0.75)).radius(2.6_f32).name(type_name(t)));
                         }
                     }
                     if hull.len() > 1 {
                         let mut h: Vec<[f64; 2]> = hull.iter().map(|&i| [tx[i], by[i]]).collect();
                         h.push(h[0]);
-                        pu.line(Line::new(PlotPoints::from(h)).color(th.text).width(1.8).name("Envelope hull"));
+                        pu.line(Line::new(PlotPoints::from(h)).color(th.text).width(1.8_f32).name("Envelope hull"));
                         for &i in &hull {
                             pu.text(Text::new(PlotPoint::new(tx[i], by[i]), RichText::new(format!("LC{}", flyable[i].case.id)).size(11.0)).color(th.muted).anchor(Align2::LEFT_BOTTOM));
                         }
                     }
                     if let Some(c) = current {
-                        pu.points(Points::new(PlotPoints::from(vec![[c.torque[station] / 1000.0, c.bending[station] / 1000.0]])).color(th.error).radius(8.0).filled(false).name("Selected case"));
+                        pu.points(Points::new(PlotPoints::from(vec![[c.torque[station] / 1000.0, c.bending[station] / 1000.0]])).color(th.error).radius(8.0_f32).filled(false).name("Selected case"));
                     }
                     let hit: Vec<(f64, f64, usize)> = flyable.iter().enumerate().map(|(i, c)| (tx[i], by[i], c.case.id)).collect();
                     pick(pu, &hit)
@@ -556,7 +559,7 @@ impl App {
                 pu.vline(VLine::new(s.vd_eas).color(th.muted).style(LineStyle::dashed_loose()).name("VD"));
                 pu.vline(VLine::new(limit).color(th.warn).style(LineStyle::dashed_loose()).name(format!("{:.2} VD", margin)));
                 if !s.flutter_eas.is_nan() {
-                    pu.vline(VLine::new(s.flutter_eas).color(th.error).width(1.6).name("Flutter"));
+                    pu.vline(VLine::new(s.flutter_eas).color(th.error).width(1.6_f32).name("Flutter"));
                 }
             };
             match i {
@@ -564,16 +567,16 @@ impl App {
                     plot("vg", "Equivalent airspeed [m/s]", "Damping g", size).link_axis("stab_x", true, false).include_y(-0.4).include_y(0.2).show(ui, |pu| {
                         for (m, g) in s.curve.damping.iter().enumerate() {
                             let clipped: Vec<f64> = g.iter().map(|v| v.clamp(-1.5, 1.0)).collect();
-                            pu.line(Line::new(pts(s.curve.veas.clone(), clipped)).color(SERIES[m % 8]).width(1.8).name(format!("Mode {}  ({:.2} Hz)", m + 1, s.mode_freq_hz.get(m).copied().unwrap_or(f64::NAN))));
+                            pu.line(Line::new(pts(s.curve.veas.clone(), clipped)).color(SERIES[m % 8]).width(1.8_f32).name(format!("Mode {}  ({:.2} Hz)", m + 1, s.mode_freq_hz.get(m).copied().unwrap_or(f64::NAN))));
                         }
-                        pu.hline(HLine::new(0.0).color(th.error.gamma_multiply(0.7)).width(1.2));
+                        pu.hline(HLine::new(0.0).color(th.error.gamma_multiply(0.7)).width(1.2_f32));
                         speed_marks(pu);
                     });
                 }
                 1 => {
                     plot("vf", "Equivalent airspeed [m/s]", "Frequency [Hz]", size).link_axis("stab_x", true, false).include_y(0.0).show(ui, |pu| {
                         for (m, f) in s.curve.freq_hz.iter().enumerate() {
-                            pu.line(Line::new(pts(s.curve.veas.clone(), f.clone())).color(SERIES[m % 8]).width(1.8).name(format!("Mode {}", m + 1)));
+                            pu.line(Line::new(pts(s.curve.veas.clone(), f.clone())).color(SERIES[m % 8]).width(1.8_f32).name(format!("Mode {}", m + 1)));
                         }
                         speed_marks(pu);
                     });
@@ -583,7 +586,7 @@ impl App {
                         if s.eff_v.is_empty() {
                             pu.text(Text::new(PlotPoint::new(0.5, 0.5), "No aileron defined").color(th.muted));
                         } else {
-                            pu.line(Line::new(pts(s.eff_v.clone(), s.eff_value.clone())).color(SERIES[2]).width(2.0).name("Effectiveness"));
+                            pu.line(Line::new(pts(s.eff_v.clone(), s.eff_value.clone())).color(SERIES[2]).width(2.0_f32).name("Effectiveness"));
                             pu.hline(HLine::new(0.0).color(th.error.gamma_multiply(0.7)).name("Reversal"));
                             pu.vline(VLine::new(s.vd_eas).color(th.muted).style(LineStyle::dashed_loose()).name("VD"));
                         }
@@ -593,15 +596,15 @@ impl App {
                     plot("bounds", "Equivalent airspeed [m/s]", "Altitude [m]", size).include_x(0.0).show(ui, |pu| {
                         let alt: Vec<f64> = same_mass.iter().map(|x| x.altitude).collect();
                         let series = |f: &dyn Fn(&flexloads_core::stability::StabilityPoint) -> f64| pts(same_mass.iter().map(|x| f(x)), alt.clone());
-                        pu.line(Line::new(series(&|x| x.vd_eas)).color(th.muted).width(1.6).name("VD"));
-                        pu.line(Line::new(series(&|x| margin * x.vd_eas)).color(th.warn).width(1.6).style(LineStyle::dashed_loose()).name(format!("{:.2} VD (required)", margin)));
+                        pu.line(Line::new(series(&|x| x.vd_eas)).color(th.muted).width(1.6_f32).name("VD"));
+                        pu.line(Line::new(series(&|x| margin * x.vd_eas)).color(th.warn).width(1.6_f32).style(LineStyle::dashed_loose()).name(format!("{:.2} VD (required)", margin)));
                         for (name, color, f) in [
                             ("Flutter", SERIES[3], &(|x: &flexloads_core::stability::StabilityPoint| x.flutter_eas) as &dyn Fn(&flexloads_core::stability::StabilityPoint) -> f64),
                             ("Divergence", SERIES[4], &|x| x.divergence_eas),
                             ("Aileron reversal", SERIES[2], &|x| x.reversal_eas),
                         ] {
-                            pu.line(Line::new(series(f)).color(color).width(2.0).name(name));
-                            pu.points(Points::new(series(f)).color(color).radius(3.5));
+                            pu.line(Line::new(series(f)).color(color).width(2.0_f32).name(name));
+                            pu.points(Points::new(series(f)).color(color).radius(3.5_f32));
                         }
                     });
                 }
@@ -634,13 +637,13 @@ impl App {
                 let size = Vec2::new(plot_w, avail.y - 30.0);
                 plot("margins", "Spanwise station y [m]", "Margin of safety", size).include_y(-0.5).include_y(1.0).show(ui, |pu| {
                     let cap = |v: &[f64]| v.iter().map(|m| m.min(2.0)).collect::<Vec<_>>();
-                    pu.line(Line::new(pts(yn.clone(), cap(&env.min_margin))).color(SERIES[3]).width(2.4).name("Minimum over all cases"));
-                    pu.points(Points::new(pts(yn.clone(), cap(&env.min_margin))).color(SERIES[3]).radius(3.0));
+                    pu.line(Line::new(pts(yn.clone(), cap(&env.min_margin))).color(SERIES[3]).width(2.4_f32).name("Minimum over all cases"));
+                    pu.points(Points::new(pts(yn.clone(), cap(&env.min_margin))).color(SERIES[3]).radius(3.0_f32));
                     if let Some(c) = current {
-                        pu.line(Line::new(pts(yn.clone(), cap(&c.margin))).color(SERIES[0]).width(1.6).name(format!("LC{} (selected)", c.case.id)));
+                        pu.line(Line::new(pts(yn.clone(), cap(&c.margin))).color(SERIES[0]).width(1.6_f32).name(format!("LC{} (selected)", c.case.id)));
                     }
-                    pu.hline(HLine::new(0.0).color(th.error).width(1.4).name("MS = 0"));
-                    pu.vline(VLine::new(yn[self.station.min(yn.len() - 1)]).color(th.error.gamma_multiply(0.5)).width(1.0));
+                    pu.hline(HLine::new(0.0).color(th.error).width(1.4_f32).name("MS = 0"));
+                    pu.vline(VLine::new(yn[self.station.min(yn.len() - 1)]).color(th.error.gamma_multiply(0.5)).width(1.0_f32));
                 });
             });
             ui.vertical(|ui| {
@@ -712,14 +715,14 @@ impl App {
                                 t += s.duration_min.max(1.0);
                                 line.push([t, s.altitude]);
                             }
-                            pu.line(Line::new(PlotPoints::from(line)).color(SERIES[0]).width(2.2).name("Altitude"));
+                            pu.line(Line::new(PlotPoints::from(line)).color(SERIES[0]).width(2.2_f32).name("Altitude"));
                         });
                     } else {
                         plot("msn_bend", "Mission segment", "Root bending [kN m]", size).include_y(0.0).show(ui, |pu| {
                             for (j, l) in labels.iter().enumerate() {
                                 let p: Vec<[f64; 2]> = segs.iter().enumerate().filter_map(|(si, s)| of(&s.name, l).map(|c| [si as f64 + 1.0, c.bending[0] / 1000.0])).collect();
-                                pu.line(Line::new(PlotPoints::from(p.clone())).color(SERIES[j]).width(1.8).name(l.replace("MSN ", "")));
-                                pu.points(Points::new(PlotPoints::from(p)).color(SERIES[j]).radius(3.5));
+                                pu.line(Line::new(PlotPoints::from(p.clone())).color(SERIES[j]).width(1.8_f32).name(l.replace("MSN ", "")));
+                                pu.points(Points::new(PlotPoints::from(p)).color(SERIES[j]).radius(3.5_f32));
                             }
                         });
                     }

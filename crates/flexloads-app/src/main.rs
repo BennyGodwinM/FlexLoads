@@ -11,6 +11,7 @@ mod app;
 mod learn;
 mod panels;
 mod selfcheck;
+mod settings;
 mod theme;
 mod update;
 mod view3d;
@@ -97,6 +98,9 @@ fn main() -> eframe::Result<()> {
             }
             if let Some(dir) = selfcheck {
                 app.script = Some(selfcheck::Script::new(dir));
+                // The script assumes it starts in the light theme, whatever the saved preference.
+                app.th = theme::Theme::new(false);
+                app.th.apply(&cc.egui_ctx);
             }
             Ok(Box::new(app))
         }),

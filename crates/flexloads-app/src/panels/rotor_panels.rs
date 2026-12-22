@@ -71,13 +71,12 @@ impl App {
             row(ui, 1, icon::WING, "Blade geometry", format!("R {:.2} m", r.blade.radius), Node::Blade);
             row(ui, 1, icon::STRUCTURE, "Blade structure", if r.blade.mode == BladeMode::SolidSection { "solid".into() } else { "EI/EA".into() }, Node::BladeStructure);
             row(ui, 1, icon::VIEW3D, "Rotor layout", format!("{}", r.rotors.len()), Node::Layout);
-            if p.kind == VehicleKind::Multirotor {
-                row(ui, 1, icon::AILERON, "Arms", format!("{:.0} mm", r.arm.outer_diameter * 1000.0), Node::Arms);
-            }
+            row(ui, 1, icon::AILERON, "Arms", if r.arm.enabled { format!("{:.0} mm", r.arm.outer_diameter * 1000.0) } else { "none".into() }, Node::Arms);
             ui.add_space(6.0);
             row(ui, 0, icon::CRITERIA, "Flight envelope", String::new(), Node::RotorEnvelope);
             row(ui, 1, icon::CRITERIA, "Envelope and criteria", format!("{:.0} m/s", r.envelope.v_max), Node::RotorEnvelope);
             row(ui, 1, icon::TABLE, "Mass cases", format!("{}", p.mass_cases.iter().filter(|m| m.enabled).count()), Node::MassCases);
+            row(ui, 1, icon::ADD, "User load cases", format!("{}", p.custom_cases.iter().filter(|c| c.enabled).count()), Node::CustomCases);
             ui.add_space(6.0);
             row(ui, 0, icon::SETTINGS, "Analysis", String::new(), Node::Rotor);
             row(ui, 1, icon::CONNECT, "Tool connectors", format!("{}", p.connectors.len()), Node::Connectors);
@@ -124,11 +123,12 @@ impl App {
     fn edit_rotor_system(&mut self, ui: &mut Ui) -> bool {
         let th = self.th;
         let mut changed = false;
-        theme::section(ui, &th, "Vehicle");
+        theme::section(ui, &th, "Rotor system");
         ui.horizontal(|ui| {
-            ui.label("Type");
-            changed |= combo(ui, "c_kind", &mut self.project.kind, &[(VehicleKind::Helicopter, "Helicopter (single main rotor)"), (VehicleKind::Multirotor, "Multi-rotor")]);
+            ui.label("Airframe drawing");
+            changed |= combo(ui, "c_kind", &mut self.project.kind, &[(VehicleKind::Helicopter, "Fuselage and mast"), (VehicleKind::Multirotor, "Frame with arms")]);
         });
+        ui.label(RichText::new("The drawing style does not change the analysis. Rotor count and position, arms, control type and the load cases are all set independently.").color(th.muted).size(12.0));
         ui.horizontal(|ui| {
             ui.label("Thrust control");
             changed |= combo(ui, "c_control", &mut self.project.rotor.control, &[(RotorControl::CollectiveCyclic, "Collective and cyclic pitch"), (RotorControl::FixedPitchRpm, "Fixed pitch, speed controlled")]);
@@ -252,20 +252,30 @@ impl App {
     fn edit_layout(&mut self, ui: &mut Ui) -> bool {
         let th = self.th;
         let mut changed = false;
-        let multi = self.project.kind == VehicleKind::Multirotor;
         let r = &mut self.project.rotor;
-        if multi {
-            theme::section(ui, &th, "Presets");
-            let ring = r.rotors.iter().map(|m| m.x.hypot(m.y)).fold(0.0, f64::max).max(1.2 * r.blade.radius);
-            ui.horizontal_wrapped(|ui| {
-                for (name, n, offset) in [("Quad X", 4usize, 45.0), ("Hexa", 6, 0.0), ("Octo", 8, 22.5)] {
-                    if ui.button(name).on_hover_text("Evenly spaced rotors on the current arm radius, alternating spin direction").clicked() {
-                        r.rotors = rotor::ring_layout(n, ring, offset);
-                        changed = true;
-                    }
+        theme::section(ui, &th, "Quick layouts");
+        let ring = r.rotors.iter().map(|m| m.x.hypot(m.y)).fold(0.0, f64::max).max(1.2 * r.blade.radius);
+        ui.horizontal_wrapped(|ui| {
+            if ui.button("Single").on_hover_text("One rotor on the reference point").clicked() {
+                r.rotors = vec![RotorMount { name: "Main rotor".into(), ..Default::default() }];
+                changed = true;
+            }
+            if ui.button("Tandem").on_hover_text("Two counter-rotating rotors, fore and aft").clicked() {
+                r.rotors = vec![RotorMount { name: "Front rotor".into(), x: -ring, ..Default::default() }, RotorMount { name: "Rear rotor".into(), x: ring, clockwise: true, ..Default::default() }];
+                changed = true;
+            }
+            if ui.button("Coaxial").on_hover_text("Two counter-rotating rotors on one axis. Their mutual interference is not modelled").clicked() {
+                r.rotors = vec![RotorMount { name: "Upper rotor".into(), z: 0.15 * r.blade.radius, ..Default::default() }, RotorMount { name: "Lower rotor".into(), clockwise: true, ..Default::default() }];
+                changed = true;
+            }
+            for (name, n, offset) in [("Tri", 3usize, 60.0), ("Quad X", 4, 45.0), ("Hexa", 6, 0.0), ("Octo", 8, 22.5)] {
+                if ui.button(name).on_hover_text("Evenly spaced rotors on the current radius, alternating spin direction").clicked() {
+                    r.rotors = rotor::ring_layout(n, ring, offset);
+                    changed = true;
                 }
-            });
-        }
+            }
+        });
+        ui.label(RichText::new("These only fill in positions. Any number of rotors can be placed anywhere below.").color(th.muted).size(12.0));
         theme::section(ui, &th, "Rotors");
         let mut remove = None;
         let count = r.rotors.len();
@@ -273,9 +283,9 @@ impl App {
             egui::CollapsingHeader::new(format!("{}  ({})", m.name, if m.clockwise { "clockwise" } else { "counter-clockwise" })).id_salt(("rotor", i)).default_open(count <= 2).show(ui, |ui| {
                 changed |= grid(ui, &th, &format!("g_rotor{}", i), |g| {
                     g.text("Name", &mut m.name, "");
-                    g.num("x (aft of CG)", &mut m.x, 1.0, "m", 3, "Hub position; positive towards the tail");
-                    g.num("y (right of CG)", &mut m.y, 1.0, "m", 3, "");
-                    g.num("z (above CG)", &mut m.z, 1.0, "m", 3, "");
+                    g.num("x (aft)", &mut m.x, 1.0, "m", 3, "Hub position in the layout axes, positive towards the tail. The centre of gravity of each mass case is entered in the same axes");
+                    g.num("y (right)", &mut m.y, 1.0, "m", 3, "");
+                    g.num("z (up)", &mut m.z, 1.0, "m", 3, "Used for the drawing only");
                     g.check("Turns clockwise", &mut m.clockwise, "Seen from above");
                 });
                 if count > 1 && ui.button("Remove").clicked() {
@@ -287,14 +297,12 @@ impl App {
             r.rotors.remove(i);
             changed = true;
         }
-        if multi && ui.button(format!("{}  Add rotor", icon::ADD)).clicked() {
+        if ui.button(format!("{}  Add rotor", icon::ADD)).clicked() {
             r.rotors.push(RotorMount { name: format!("Rotor {}", r.rotors.len() + 1), ..Default::default() });
             changed = true;
         }
-        if !multi {
-            ui.add_space(6.0);
-            note(ui, &th, th.info, icon::INFO, "A helicopter project analyses the main rotor. The tail rotor is not modelled; its thrust and power are outside the loads reported here.");
-        }
+        ui.add_space(6.0);
+        note(ui, &th, th.info, icon::INFO, "All rotors share one blade design, one speed and one control type, and each is analysed as an isolated rotor. A rotor of a different design (a tail rotor, a pusher propeller) cannot be added, and interference between rotors is not computed.");
         changed
     }
 
@@ -302,6 +310,13 @@ impl App {
         let th = self.th;
         let mut changed = false;
         let r = &mut self.project.rotor;
+        theme::section(ui, &th, "Arms");
+        changed |= grid(ui, &th, "g_arm_on", |g| {
+            g.check("Rotors are carried on arms", &mut r.arm.enabled, "Checks the arm tubes for strength and resonance. Switch off for rotors on a mast or directly on the body");
+        });
+        if !r.arm.enabled {
+            return changed;
+        }
         theme::section(ui, &th, "Arm tube");
         changed |= grid(ui, &th, "g_arm", |g| {
             g.num("Outer diameter", &mut r.arm.outer_diameter, 1000.0, "mm", 1, "");
@@ -331,15 +346,20 @@ impl App {
     fn edit_rotor_envelope(&mut self, ui: &mut Ui) -> bool {
         let th = self.th;
         let mut changed = false;
-        let multi = self.project.kind == VehicleKind::Multirotor;
         let r = &mut self.project.rotor;
         let collective = r.control == RotorControl::CollectiveCyclic;
+        let several = r.rotors.len() > 1;
         let v = &mut r.envelope;
+        theme::section(ui, &th, "Generated cases");
+        changed |= grid(ui, &th, "g_renv_std", |g| {
+            g.check("Generate the standard cases", &mut v.standard_cases, "Hover, forward flight, manoeuvre, gust and the special cases below, for every mass case and altitude. Switch off to analyse only your own load cases");
+        });
         theme::section(ui, &th, "Speed and altitude");
         changed |= grid(ui, &th, "g_renv_speed", |g| {
-            g.num("Maximum level speed VH", &mut v.v_max, 1.0, "m/s", 1, "True airspeed. Helicopters are also checked at VNE = 1.1 VH");
+            g.num("Maximum level speed VH", &mut v.v_max, 1.0, "m/s", 1, "True airspeed. 0 leaves out the forward-flight cases");
+            g.num("Never-exceed speed", &mut v.vne_factor, 1.0, "x VH", 2, "Adds a 1 g case at this multiple of VH. 1 or less adds none");
             g.num("Maximum altitude", &mut v.max_altitude, 1.0, "m", 0, "");
-            g.int("Altitude stations", &mut v.altitude_stations, 1..=4, "Sea level plus stations up to the maximum altitude");
+            g.int("Altitude stations", &mut v.altitude_stations, 1..=12, "Sea level plus stations up to the maximum altitude");
             g.num("Airframe drag area", &mut v.drag_area, 1.0, "m2", 4, "Equivalent flat-plate area. Sets the rotor tilt and thrust in forward flight");
         });
         theme::section(ui, &th, "Load factors and gust");
@@ -351,9 +371,9 @@ impl App {
         });
         theme::section(ui, &th, "Special cases");
         changed |= grid(ui, &th, "g_renv_special", |g| {
-            if multi {
-                g.num("Control thrust demand", &mut v.control_fraction, 100.0, "% of trim", 0, "Thrust change one rotor sees at full roll, pitch or yaw control");
-                g.check("One rotor inoperative", &mut v.rotor_out, "Redistributes the thrust over the remaining rotors. Needs six rotors or more");
+            if several {
+                g.num("Control thrust demand", &mut v.control_fraction, 100.0, "% of trim", 0, "Thrust change one rotor sees at full roll, pitch or yaw control. 0 adds no control cases");
+                g.check("One rotor inoperative", &mut v.rotor_out, "Redistributes the thrust over the remaining rotors so that thrust, roll and pitch balance. A case is added for every layout in which that is possible; yaw is not balanced");
             }
             if collective {
                 g.num("Overspeed", &mut v.overspeed, 1.0, "x nominal", 2, "Rotor overspeed case");
@@ -379,7 +399,10 @@ impl App {
                 g.info("Rotor", c.def.rotor.clone());
             }
             g.info("Rotor speed", format!("{:.0} rpm   (tip Mach {:.3})", c.rpm, c.tip_mach));
-            g.info("Thrust", format!("{}   (demand {})", force_text(c.thrust), force_text(c.thrust_target)));
+            g.info("Thrust", format!("{}   (demand {})", force_text(c.thrust), force_text(c.thrust_demand)));
+            if c.capped {
+                g.info("Load factor reached", format!("{:+.2} g", c.nz_reached));
+            }
             g.info("Shaft power", power_text(c.power));
             g.info("Collective", format!("{:.2} deg", c.collective_deg));
             if c.cyclic_1c_deg != 0.0 || c.cyclic_1s_deg != 0.0 {
@@ -401,6 +424,8 @@ impl App {
         });
         if c.limited {
             note(ui, &th, th.warn, icon::WARNING, "Thrust-limited: the rotor cannot deliver the thrust this case demands, so the point cannot be flown. It is excluded from the blade load envelope.");
+        } else if c.capped {
+            note(ui, &th, th.warn, icon::WARNING, &format!("Rotor-limited: the rotor cannot deliver {:+.2} g here. The case is solved at the {:+.2} g it reaches, which is the hardest the blades can be loaded in this condition, and it stays in the loads envelope.", c.def.nz, c.nz_reached));
         } else if c.stall_frac > 0.1 {
             note(ui, &th, th.info, icon::INFO, &format!("{:.0} % of the disc is beyond the section maximum lift in this case. Loads in stalled regions are indicative.", c.stall_frac * 100.0));
         }
@@ -520,6 +545,8 @@ impl App {
                     let mut flags = String::new();
                     if c.limited {
                         flags.push_str("thrust-limited (not flyable)");
+                    } else if c.capped {
+                        flags.push_str(&format!("rotor-limited, reaches {:+.2} g", c.nz_reached));
                     } else if c.stall_frac > 0.1 {
                         flags.push_str(&format!("{:.0} % of disc stalled", c.stall_frac * 100.0));
                     }

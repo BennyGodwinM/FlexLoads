@@ -21,12 +21,12 @@ pub fn export_rotor_json(res: &AnalysisResults, path: &Path) -> Result<(), Strin
             "id": c.id, "label": c.def.label, "type": c.def.kind.name(), "mass_case": c.def.mass_name, "gross_mass": c.def.gross_mass,
             "altitude": c.def.altitude, "airspeed": c.def.speed, "nz": c.def.nz, "gust": c.def.gust, "rotor": c.def.rotor,
             "rpm": c.rpm, "collective_deg": c.collective_deg, "cyclic_1c_deg": c.cyclic_1c_deg, "cyclic_1s_deg": c.cyclic_1s_deg,
-            "thrust": c.thrust, "thrust_demand": c.thrust_target, "torque": c.torque, "power": c.power, "h_force": c.h_force,
+            "thrust": c.thrust, "thrust_demand": c.thrust_demand, "torque": c.torque, "power": c.power, "h_force": c.h_force,
             "hub_moment": c.hub_moment, "vibratory_thrust_blade_passing": c.vib_thrust, "advance_ratio": c.mu, "tip_mach": c.tip_mach,
             "ct_over_sigma": c.ct_sigma, "coning_deg": c.coning_deg, "tip_deflection": c.tip_deflection, "centrifugal_force_root": c.cf_root,
             "flap_bending_max": c.bend_max, "flap_bending_min": c.bend_min, "strain_max": c.strain, "strain_alternating": c.alt_strain,
             "margin_of_safety": c.margin, "lift_per_span_mean": c.lift, "root_bending_vs_azimuth": c.root_bend_psi,
-            "min_margin": c.min_margin, "stalled_disc_fraction": c.stall_frac, "achievable": !c.limited, "critical": critical.contains(&c.id),
+            "min_margin": c.min_margin, "stalled_disc_fraction": c.stall_frac, "achievable": !c.limited, "rotor_limited": c.capped, "nz_reached": c.nz_reached, "critical": critical.contains(&c.id),
             "arm": c.arm.as_ref().map(|a| json!({
                 "length": a.length, "root_shear": a.shear, "root_bending_vertical": a.bend_vertical, "root_bending_inplane": a.bend_inplane,
                 "torsion": a.torsion, "stress": a.stress, "margin_of_safety": a.margin, "tip_deflection": a.tip_deflection })),
@@ -67,13 +67,13 @@ pub fn export_rotor_csv(res: &AnalysisResults, dir: &Path) -> Result<ExportSumma
     let r = parts(res)?;
     std::fs::create_dir_all(dir).map_err(|e| format!("Cannot create {}: {}", dir.display(), e))?;
     let critical = r.critical_case_ids();
-    let mut s = String::from("case_id,label,type,mass_case,gross_mass_kg,altitude_m,airspeed_m_s,nz,gust_m_s,rotor,rpm,collective_deg,cyclic_1c_deg,cyclic_1s_deg,thrust_N,thrust_demand_N,torque_Nm,power_W,h_force_N,hub_moment_Nm,vib_thrust_N,advance_ratio,tip_mach,ct_sigma,coning_deg,tip_deflection_m,cf_root_N,min_margin,min_margin_r_m,stalled_fraction,achievable,critical,arm_root_bending_Nm,arm_stress_Pa,arm_margin\n");
+    let mut s = String::from("case_id,label,type,mass_case,gross_mass_kg,altitude_m,airspeed_m_s,nz,gust_m_s,rotor,rpm,collective_deg,cyclic_1c_deg,cyclic_1s_deg,thrust_N,thrust_demand_N,torque_Nm,power_W,h_force_N,hub_moment_Nm,vib_thrust_N,advance_ratio,tip_mach,ct_sigma,coning_deg,tip_deflection_m,cf_root_N,min_margin,min_margin_r_m,stalled_fraction,achievable,critical,arm_root_bending_Nm,arm_stress_Pa,arm_margin,rotor_limited,nz_reached\n");
     for c in &r.cases {
         let d = &c.def;
         let arm = c.arm.as_ref().map(|a| format!("{},{},{}", num(a.bend_vertical), num(a.stress), num(a.margin))).unwrap_or_else(|| ",,".into());
         let _ = writeln!(
             s,
-            "{},{},{},{},{},{},{},{:.3},{:.2},{},{:.1},{:.3},{:.3},{:.3},{},{},{},{},{},{},{},{:.4},{:.4},{:.4},{:.3},{},{},{},{},{:.4},{},{},{}",
+            "{},{},{},{},{},{},{},{:.3},{:.2},{},{:.1},{:.3},{:.3},{:.3},{},{},{},{},{},{},{},{:.4},{:.4},{:.4},{:.3},{},{},{},{},{:.4},{},{},{},{},{:.3}",
             c.id,
             csv_escape(&d.label),
             d.kind.name(),
@@ -89,7 +89,7 @@ pub fn export_rotor_csv(res: &AnalysisResults, dir: &Path) -> Result<ExportSumma
             c.cyclic_1c_deg,
             c.cyclic_1s_deg,
             num(c.thrust),
-            num(c.thrust_target),
+            num(c.thrust_demand),
             num(c.torque),
             num(c.power),
             num(c.h_force),
@@ -106,7 +106,9 @@ pub fn export_rotor_csv(res: &AnalysisResults, dir: &Path) -> Result<ExportSumma
             c.stall_frac,
             !c.limited,
             critical.contains(&c.id),
-            arm
+            arm,
+            c.capped,
+            c.nz_reached
         );
     }
     let cases = dir.join("rotor_cases.csv");
@@ -227,7 +229,7 @@ th{background:#eef2f6;text-align:left;padding:6px 8px;border-bottom:1px solid #c
     let critical = r.critical_case_ids();
     for c in &r.cases {
         let root = c.bend_max[0].abs().max(c.bend_min[0].abs());
-        let note = if c.limited { "not achievable" } else if critical.contains(&c.id) { "governs" } else { "" };
+        let note = if c.limited { "not achievable".to_string() } else if c.capped { format!("rotor-limited, {:+.2} g reached{}", c.nz_reached, if critical.contains(&c.id) { "; governs" } else { "" }) } else if critical.contains(&c.id) { "governs".to_string() } else { String::new() };
         let _ = write!(
             h,
             "<tr><td>{}</td><td>{}</td><td>{}</td><td>{:.0}</td><td>{:.1}</td><td>{:+.2}</td><td>{}</td><td>{:.0}</td><td>{:.1}</td><td>{:.0}</td><td>{:.2}</td><td>{:.2}</td><td class='{}'>{:+.2}</td><td>{}</td><td>{}</td></tr>",

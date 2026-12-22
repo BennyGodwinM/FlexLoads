@@ -72,6 +72,7 @@ pub struct Theme {
     pub hover: Color32,
     pub view_top: Color32,
     pub view_bottom: Color32,
+    #[allow(dead_code)]
     pub grid: Color32,
     pub ok: Color32,
     pub info: Color32,
@@ -82,22 +83,24 @@ pub struct Theme {
 impl Theme {
     pub fn new(dark: bool) -> Theme {
         if dark {
+            // OLED palette: the large surfaces are true black (those pixels are off on an OLED
+            // panel). Surfaces are told apart by thin borders, and only controls get a lifted fill.
             Theme {
                 dark,
-                window: Color32::from_rgb(0x1b, 0x20, 0x28),
-                panel: Color32::from_rgb(0x23, 0x2a, 0x34),
-                panel_alt: Color32::from_rgb(0x2a, 0x32, 0x3e),
-                border: Color32::from_rgb(0x3a, 0x45, 0x55),
-                text: Color32::from_rgb(0xe4, 0xe8, 0xee),
-                muted: Color32::from_rgb(0x98, 0xa3, 0xb3),
+                window: Color32::from_rgb(0x00, 0x00, 0x00),
+                panel: Color32::from_rgb(0x00, 0x00, 0x00),
+                panel_alt: Color32::from_rgb(0x0c, 0x0e, 0x12),
+                border: Color32::from_rgb(0x26, 0x2c, 0x36),
+                text: Color32::from_rgb(0xe8, 0xec, 0xf2),
+                muted: Color32::from_rgb(0x8d, 0x98, 0xa8),
                 accent: Color32::from_rgb(0x4c, 0x9a, 0xff),
-                accent_soft: Color32::from_rgb(0x1f, 0x3c, 0x66),
-                title_bar: Color32::from_rgb(0x11, 0x17, 0x22),
-                title_text: Color32::from_rgb(0xe4, 0xe8, 0xee),
-                hover: Color32::from_rgb(0x33, 0x3d, 0x4c),
-                view_top: Color32::from_rgb(0x2c, 0x37, 0x48),
-                view_bottom: Color32::from_rgb(0x10, 0x15, 0x1c),
-                grid: Color32::from_rgb(0x3a, 0x45, 0x55),
+                accent_soft: Color32::from_rgb(0x0e, 0x2a, 0x54),
+                title_bar: Color32::from_rgb(0x00, 0x00, 0x00),
+                title_text: Color32::from_rgb(0xe8, 0xec, 0xf2),
+                hover: Color32::from_rgb(0x16, 0x1c, 0x26),
+                view_top: Color32::from_rgb(0x08, 0x0c, 0x12),
+                view_bottom: Color32::from_rgb(0x00, 0x00, 0x00),
+                grid: Color32::from_rgb(0x1c, 0x22, 0x2c),
                 ok: Color32::from_rgb(0x3d, 0xd6, 0x8c),
                 info: Color32::from_rgb(0x6a, 0xb0, 0xff),
                 warn: Color32::from_rgb(0xff, 0xb2, 0x3d),
@@ -141,28 +144,28 @@ impl Theme {
     pub fn apply(&self, ctx: &egui::Context) {
         let mut v = if self.dark { egui::Visuals::dark() } else { egui::Visuals::light() };
         v.panel_fill = self.panel;
-        v.window_fill = self.panel;
-        v.extreme_bg_color = if self.dark { Color32::from_rgb(0x17, 0x1c, 0x23) } else { Color32::WHITE };
+        v.window_fill = if self.dark { Color32::from_rgb(0x07, 0x09, 0x0c) } else { self.panel };
+        v.extreme_bg_color = if self.dark { Color32::BLACK } else { Color32::WHITE };
         v.faint_bg_color = self.panel_alt;
         v.override_text_color = Some(self.text);
         v.selection.bg_fill = self.accent_soft;
-        v.selection.stroke = Stroke::new(1.0, self.accent);
+        v.selection.stroke = Stroke::new(1.0_f32, self.accent);
         v.hyperlink_color = self.accent;
-        v.window_stroke = Stroke::new(1.0, self.border);
+        v.window_stroke = Stroke::new(1.0_f32, self.border);
         v.window_rounding = Rounding::same(6.0);
-        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0, self.border);
-        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0, self.text);
+        v.widgets.noninteractive.bg_stroke = Stroke::new(1.0_f32, self.border);
+        v.widgets.noninteractive.fg_stroke = Stroke::new(1.0_f32, self.text);
         v.widgets.inactive.bg_fill = self.panel_alt;
         v.widgets.inactive.weak_bg_fill = self.panel_alt;
-        v.widgets.inactive.bg_stroke = Stroke::new(1.0, self.border);
-        v.widgets.inactive.fg_stroke = Stroke::new(1.0, self.text);
+        v.widgets.inactive.bg_stroke = Stroke::new(1.0_f32, self.border);
+        v.widgets.inactive.fg_stroke = Stroke::new(1.0_f32, self.text);
         v.widgets.hovered.bg_fill = self.hover;
         v.widgets.hovered.weak_bg_fill = self.hover;
-        v.widgets.hovered.bg_stroke = Stroke::new(1.0, self.accent);
-        v.widgets.hovered.fg_stroke = Stroke::new(1.0, self.text);
+        v.widgets.hovered.bg_stroke = Stroke::new(1.0_f32, self.accent);
+        v.widgets.hovered.fg_stroke = Stroke::new(1.0_f32, self.text);
         v.widgets.active.bg_fill = self.accent_soft;
         v.widgets.active.weak_bg_fill = self.accent_soft;
-        v.widgets.active.fg_stroke = Stroke::new(1.0, self.text);
+        v.widgets.active.fg_stroke = Stroke::new(1.0_f32, self.text);
         v.widgets.open.bg_fill = self.panel_alt;
         v.widgets.open.weak_bg_fill = self.panel_alt;
         for w in [&mut v.widgets.noninteractive, &mut v.widgets.inactive, &mut v.widgets.hovered, &mut v.widgets.active, &mut v.widgets.open] {
@@ -219,6 +222,14 @@ pub fn install_fonts(ctx: &egui::Context) -> bool {
         icons.insert(0, "icons".to_owned());
     }
     fonts.families.insert(FontFamily::Name("icons".into()), icons);
+    // Icon glyphs also resolve inside ordinary text (button captions), as a last fallback.
+    if has_icons {
+        for family in [FontFamily::Proportional, FontFamily::Name("bold".into())] {
+            if let Some(list) = fonts.families.get_mut(&family) {
+                list.push("icons".to_owned());
+            }
+        }
+    }
     ctx.set_fonts(fonts);
     ctx.style_mut(|s| {
         use egui::TextStyle::*;
@@ -242,7 +253,7 @@ pub fn ribbon_button(ui: &mut Ui, th: &Theme, glyph: &str, label: &str, tip: &st
     let (rect, resp) = ui.allocate_exact_size(Vec2::new(width, 66.0), if enabled { Sense::click() } else { Sense::hover() });
     let p = ui.painter();
     if enabled && resp.hovered() {
-        p.rect(rect, Rounding::same(4.0), if resp.is_pointer_button_down_on() { th.accent_soft } else { th.hover }, Stroke::new(1.0, th.border));
+        p.rect(rect, Rounding::same(4.0), if resp.is_pointer_button_down_on() { th.accent_soft } else { th.hover }, Stroke::new(1.0_f32, th.border));
     }
     let (ic, tc) = if !enabled {
         (th.muted.gamma_multiply(0.55), th.muted.gamma_multiply(0.7))
@@ -266,7 +277,7 @@ pub fn tool_button(ui: &mut Ui, th: &Theme, glyph: &str, tip: &str, active: bool
     let (rect, resp) = ui.allocate_exact_size(Vec2::splat(26.0), Sense::click());
     let p = ui.painter();
     if active || resp.hovered() {
-        p.rect(rect, Rounding::same(4.0), if active { th.accent_soft } else { th.hover }, Stroke::new(1.0, if active { th.accent } else { th.border }));
+        p.rect(rect, Rounding::same(4.0), if active { th.accent_soft } else { th.hover }, Stroke::new(1.0_f32, if active { th.accent } else { th.border }));
     }
     p.text(rect.center(), Align2::CENTER_CENTER, glyph, icon_font(15.0), if active { th.accent } else { th.text });
     resp.on_hover_text(tip)
@@ -285,7 +296,7 @@ pub fn ribbon_group(ui: &mut Ui, th: &Theme, caption: &str, add: impl FnOnce(&mu
         ui.painter().text(rect.center(), Align2::CENTER_CENTER, caption, FontId::proportional(11.0), th.muted);
     });
     let (rect, _) = ui.allocate_exact_size(Vec2::new(9.0, 80.0), Sense::hover());
-    ui.painter().line_segment([rect.center_top() + Vec2::new(0.0, 4.0), rect.center_bottom() - Vec2::new(0.0, 4.0)], Stroke::new(1.0, th.border));
+    ui.painter().line_segment([rect.center_top() + Vec2::new(0.0, 4.0), rect.center_bottom() - Vec2::new(0.0, 4.0)], Stroke::new(1.0_f32, th.border));
 }
 
 /// Flat panel title bar ("Model", "Properties", ...).
@@ -293,7 +304,7 @@ pub fn panel_title(ui: &mut Ui, th: &Theme, glyph: &str, title: &str) {
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
     let p = ui.painter();
     p.rect_filled(rect.expand2(Vec2::new(8.0, 0.0)), Rounding::ZERO, th.panel_alt);
-    p.line_segment([rect.left_bottom() - Vec2::new(8.0, 0.0), rect.right_bottom() + Vec2::new(8.0, 0.0)], Stroke::new(1.0, th.border));
+    p.line_segment([rect.left_bottom() - Vec2::new(8.0, 0.0), rect.right_bottom() + Vec2::new(8.0, 0.0)], Stroke::new(1.0_f32, th.border));
     p.text(rect.left_center() + Vec2::new(2.0, 0.0), Align2::LEFT_CENTER, glyph, icon_font(14.0), th.accent);
     p.text(rect.left_center() + Vec2::new(24.0, 0.0), Align2::LEFT_CENTER, title, bold(13.0), th.text);
 }
@@ -302,7 +313,7 @@ pub fn section(ui: &mut Ui, th: &Theme, title: &str) {
     ui.add_space(6.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 20.0), Sense::hover());
     ui.painter().text(rect.left_center(), Align2::LEFT_CENTER, title, bold(12.5), th.accent);
-    ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0, th.border));
+    ui.painter().line_segment([rect.left_bottom(), rect.right_bottom()], Stroke::new(1.0_f32, th.border));
     ui.add_space(2.0);
 }
 

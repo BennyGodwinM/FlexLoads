@@ -253,14 +253,16 @@ pub fn build_cases(s: &AeroelasticSolver) -> (Vec<LoadCase>, Vec<VnData>) {
         for alt in altitudes(c) {
             let v = build_vn(s, mc, alt);
             let n_a = v.n_max.min((v.va / v.vs1).powi(2));
-            add(&mut cases, "MAN +n VA (PHAA)", CaseType::Maneuver, mc, alt, v.va, n_a, 0.0, 0.0);
-            add(&mut cases, "MAN +n VC", CaseType::Maneuver, mc, alt, v.vc, v.n_max, 0.0, 0.0);
-            add(&mut cases, "MAN +n VD (PLAA)", CaseType::Maneuver, mc, alt, v.vd, v.n_max, 0.0, 0.0);
-            let n_n = v.n_min.max(-(v.va_neg / v.vs_neg).powi(2));
-            add(&mut cases, "MAN -n VA (NHAA)", CaseType::Maneuver, mc, alt, v.va_neg, n_n, 0.0, 0.0);
-            add(&mut cases, "MAN -n VC", CaseType::Maneuver, mc, alt, v.vc, v.n_min, 0.0, 0.0);
-            add(&mut cases, "MAN -n VD (NLAA)", CaseType::Maneuver, mc, alt, v.vd, v.n_min_vd, 0.0, 0.0);
-            add(&mut cases, "LEVEL 1g VC", CaseType::Level, mc, alt, v.vc, 1.0, 0.0, 0.0);
+            if c.include_maneuver_cases {
+                add(&mut cases, "MAN +n VA (PHAA)", CaseType::Maneuver, mc, alt, v.va, n_a, 0.0, 0.0);
+                add(&mut cases, "MAN +n VC", CaseType::Maneuver, mc, alt, v.vc, v.n_max, 0.0, 0.0);
+                add(&mut cases, "MAN +n VD (PLAA)", CaseType::Maneuver, mc, alt, v.vd, v.n_max, 0.0, 0.0);
+                let n_n = v.n_min.max(-(v.va_neg / v.vs_neg).powi(2));
+                add(&mut cases, "MAN -n VA (NHAA)", CaseType::Maneuver, mc, alt, v.va_neg, n_n, 0.0, 0.0);
+                add(&mut cases, "MAN -n VC", CaseType::Maneuver, mc, alt, v.vc, v.n_min, 0.0, 0.0);
+                add(&mut cases, "MAN -n VD (NLAA)", CaseType::Maneuver, mc, alt, v.vd, v.n_min_vd, 0.0, 0.0);
+                add(&mut cases, "LEVEL 1g VC", CaseType::Level, mc, alt, v.vc, 1.0, 0.0, 0.0);
+            }
             if c.include_gust_cases {
                 add(&mut cases, "GUST + VB", CaseType::Gust, mc, alt, v.vb, 1.0 + v.dn_vb, 0.0, c.gust_vb);
                 add(&mut cases, "GUST - VB", CaseType::Gust, mc, alt, v.vb, 1.0 - v.dn_vb, 0.0, -c.gust_vb);
@@ -286,7 +288,7 @@ pub fn build_cases(s: &AeroelasticSolver) -> (Vec<LoadCase>, Vec<VnData>) {
     }
     // Mission flight points: 1 g, design gust and limit manoeuvre at each segment.
     for seg in &p.mission {
-        if seg.gross_mass <= 0.0 || seg.mach <= 0.0 {
+        if !c.include_mission_cases || seg.gross_mass <= 0.0 || seg.mach <= 0.0 {
             continue;
         }
         let (rho, a) = isa(seg.altitude);
@@ -306,6 +308,13 @@ pub fn build_cases(s: &AeroelasticSolver) -> (Vec<LoadCase>, Vec<VnData>) {
         add(&mut cases, "MSN gust -", CaseType::Mission, &m, seg.altitude, veas, 1.0 - dn, 0.0, -ude);
         add(&mut cases, "MSN man +n", CaseType::Mission, &m, seg.altitude, veas, c.n_max(seg.gross_mass), 0.0, 0.0);
         add(&mut cases, "MSN man -n", CaseType::Mission, &m, seg.altitude, veas, c.n_min(seg.gross_mass), 0.0, 0.0);
+    }
+    // Cases written by the user: flown exactly as entered. A gust speed adds its Pratt
+    // load-factor increment to the load factor given.
+    for uc in p.custom_cases.iter().filter(|u| u.enabled) {
+        let Some(mc) = p.mass_cases.iter().find(|m| m.name == uc.mass_case).or_else(|| p.mass_cases.iter().find(|m| m.enabled)) else { continue };
+        let dn = if uc.gust != 0.0 { uc.gust.signum() * gust_increment(s, mc.gross_mass, uc.altitude, uc.speed, uc.gust.abs()) } else { 0.0 };
+        add(&mut cases, &uc.name, CaseType::Custom, mc, uc.altitude, uc.speed, uc.nz + dn, uc.aileron_deg, uc.gust);
     }
     (cases, vn)
 }
@@ -335,6 +344,9 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
     let solver = AeroelasticSolver::new(p)?;
     progress(0.05, "Generating V-n diagrams and load cases");
     let (cases, vn) = build_cases(&solver);
+    if cases.is_empty() {
+        return Err("No load cases: switch on at least one case family in the design criteria, or add a case of your own.".into());
+    }
     let total = cases.len();
     let done = AtomicUsize::new(0);
     let solved = par_map(total, cancel, |i| {
@@ -377,6 +389,10 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
     let envelope = build_envelope(solver.mesh.n, &results);
     let mut res = AnalysisResults { solver, cases: results, vn, stability: stab, envelope, issues: Vec::new(), elapsed_seconds: 0.0, wing_mass: 0.0, max_tip_deflection: 0.0, rotor: None };
     build_issues(&mut res);
+    for (title, detail) in p.advisories() {
+        res.issues.push(Issue { severity: Severity::Warning, category: "Inputs".into(), title, detail, case_id: None });
+    }
+    res.issues.sort_by(|a, b| b.severity.cmp(&a.severity));
     res.elapsed_seconds = start.elapsed().as_secs_f64();
     progress(1.0, &format!("Analysis complete: {} load cases in {:.2} s", res.cases.len(), res.elapsed_seconds));
     Ok(res)

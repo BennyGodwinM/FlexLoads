@@ -59,9 +59,32 @@ pub struct SectionProps {
     pub t_allow: f64,
 }
 
+/// One station of a user-defined planform (see `WingGeometry::planform_table`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlanformStation {
+    /// Span fraction, 0 at the centre line and 1 at the tip.
+    pub eta: f64,
+    pub chord: f64,
+    /// Leading edge aft of the root leading edge [m].
+    pub x_le: f64,
+    /// Jig incidence of the section [deg].
+    pub twist_deg: f64,
+}
+
+impl Default for PlanformStation {
+    fn default() -> Self {
+        PlanformStation { eta: 0.5, chord: 1.0, x_le: 0.0, twist_deg: 0.0 }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WingGeometry {
+    /// Use `stations` (any number of straight panels: cranks, kinks, forward or aft sweep per
+    /// panel) instead of the single trapezoid described by the chords, sweep and twist below.
+    pub planform_table: bool,
+    pub stations: Vec<PlanformStation>,
     pub span: f64,
     pub root_chord: f64,
     pub tip_chord: f64,
@@ -77,6 +100,8 @@ pub struct WingGeometry {
 impl Default for WingGeometry {
     fn default() -> Self {
         WingGeometry {
+            planform_table: false,
+            stations: Vec::new(),
             span: 28.0,
             root_chord: 5.0,
             tip_chord: 1.6,
@@ -92,34 +117,89 @@ impl Default for WingGeometry {
 }
 
 impl WingGeometry {
+    /// The station table, when it is switched on and usable.
+    pub fn table(&self) -> Option<&[PlanformStation]> {
+        (self.planform_table && self.stations.len() >= 2).then_some(&self.stations[..])
+    }
+
+    /// Piecewise-linear value from the station table; constant beyond its ends.
+    fn from_table(t: &[PlanformStation], eta: f64, f: impl Fn(&PlanformStation) -> f64) -> f64 {
+        let mut i = 0;
+        while i + 2 < t.len() && eta > t[i + 1].eta {
+            i += 1;
+        }
+        let (a, b) = (&t[i], &t[i + 1]);
+        let d = b.eta - a.eta;
+        let w = if d > 1e-12 { ((eta - a.eta) / d).clamp(0.0, 1.0) } else { 0.0 };
+        f(a) + (f(b) - f(a)) * w
+    }
+
+    /// Integral of `f(eta)` from root to tip, exact for the piecewise-quadratic integrands
+    /// that arise between planform stations.
+    fn integrate(&self, f: impl Fn(f64) -> f64) -> f64 {
+        let mut knots = vec![0.0, 1.0];
+        if let Some(t) = self.table() {
+            knots.extend(t.iter().map(|s| s.eta).filter(|e| *e > 1e-9 && *e < 1.0 - 1e-9));
+        }
+        knots.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        knots.windows(2).map(|w| (w[1] - w[0]) / 6.0 * (f(w[0]) + 4.0 * f(0.5 * (w[0] + w[1])) + f(w[1]))).sum()
+    }
+
+    /// A two-station table that reproduces the trapezoid, as a starting point for editing.
+    pub fn stations_from_trapezoid(&self) -> Vec<PlanformStation> {
+        let tip_le = 0.25 * self.root_chord + self.semi_span() * (self.sweep_qc_deg * PI / 180.0).tan() - 0.25 * self.tip_chord;
+        vec![
+            PlanformStation { eta: 0.0, chord: self.root_chord, x_le: 0.0, twist_deg: self.root_incidence_deg },
+            PlanformStation { eta: 1.0, chord: self.tip_chord, x_le: tip_le, twist_deg: self.root_incidence_deg + self.tip_twist_deg },
+        ]
+    }
+
     pub fn semi_span(&self) -> f64 {
         0.5 * self.span
     }
     pub fn area(&self) -> f64 {
+        if self.table().is_some() {
+            return self.span * self.integrate(|e| self.chord(e));
+        }
         0.5 * self.span * (self.root_chord + self.tip_chord)
     }
     pub fn aspect_ratio(&self) -> f64 {
         self.span * self.span / self.area()
     }
     pub fn taper(&self) -> f64 {
-        self.tip_chord / self.root_chord
+        self.chord(1.0) / self.chord(0.0)
     }
     pub fn mac(&self) -> f64 {
+        if self.table().is_some() {
+            return self.span / self.area() * self.integrate(|e| self.chord(e).powi(2));
+        }
         let l = self.taper();
         (2.0 / 3.0) * self.root_chord * (1.0 + l + l * l) / (1.0 + l)
     }
     pub fn y_mac(&self) -> f64 {
+        if self.table().is_some() {
+            return self.span / self.area() * self.integrate(|e| self.chord(e) * e * self.semi_span());
+        }
         let l = self.taper();
         (self.span / 6.0) * (1.0 + 2.0 * l) / (1.0 + l)
     }
     pub fn x_le_mac(&self) -> f64 {
+        if self.table().is_some() {
+            return self.span / self.area() * self.integrate(|e| self.chord(e) * self.x_le(e));
+        }
         self.x_le(self.y_mac() / self.semi_span())
     }
     pub fn chord(&self, eta: f64) -> f64 {
-        self.root_chord + (self.tip_chord - self.root_chord) * eta
+        match self.table() {
+            Some(t) => Self::from_table(t, eta, |s| s.chord),
+            None => self.root_chord + (self.tip_chord - self.root_chord) * eta,
+        }
     }
     pub fn x_qc(&self, eta: f64) -> f64 {
-        0.25 * self.root_chord + eta * self.semi_span() * (self.sweep_qc_deg * PI / 180.0).tan()
+        match self.table() {
+            Some(t) => Self::from_table(t, eta, |s| s.x_le) + 0.25 * self.chord(eta),
+            None => 0.25 * self.root_chord + eta * self.semi_span() * (self.sweep_qc_deg * PI / 180.0).tan(),
+        }
     }
     pub fn x_le(&self, eta: f64) -> f64 {
         self.x_qc(eta) - 0.25 * self.chord(eta)
@@ -128,7 +208,14 @@ impl WingGeometry {
         self.x_le(eta) + self.elastic_axis_frac * self.chord(eta)
     }
     pub fn twist_rad(&self, eta: f64) -> f64 {
-        (self.root_incidence_deg + self.tip_twist_deg * eta) * PI / 180.0
+        match self.table() {
+            Some(t) => Self::from_table(t, eta, |s| s.twist_deg) * PI / 180.0,
+            None => (self.root_incidence_deg + self.tip_twist_deg * eta) * PI / 180.0,
+        }
+    }
+    /// Quarter-chord sweep of the whole wing, root to tip [deg].
+    pub fn mean_sweep_deg(&self) -> f64 {
+        ((self.x_qc(1.0) - self.x_qc(0.0)) / self.semi_span()).atan() * 180.0 / PI
     }
 }
 
@@ -343,11 +430,14 @@ pub struct TailGeometry {
     pub fuselage_diameter: f64,
     /// Fuselage nose to wing root leading edge [m] (display only).
     pub wing_apex_x: f64,
+    /// A balancing surface exists. A negative arm puts it ahead of the wing (canard). Switched
+    /// off, the wing carries the whole load and pitch is left untrimmed (flying wing).
+    pub enabled: bool,
 }
 
 impl Default for TailGeometry {
     fn default() -> Self {
-        TailGeometry { arm: 15.0, area: 22.0, fuselage_length: 30.0, fuselage_diameter: 2.9, wing_apex_x: 10.5 }
+        TailGeometry { arm: 15.0, area: 22.0, fuselage_length: 30.0, fuselage_diameter: 2.9, wing_apex_x: 10.5, enabled: true }
     }
 }
 
@@ -360,17 +450,20 @@ pub struct MassCase {
     pub wing_fuel: f64,
     pub cg_frac_mac: f64,
     pub enabled: bool,
+    /// Rotorcraft: centre of gravity in the rotor layout axes, x aft and y right [m].
+    pub cg_x: f64,
+    pub cg_y: f64,
 }
 
 impl Default for MassCase {
     fn default() -> Self {
-        MassCase { name: "Mass case".into(), gross_mass: 30000.0, wing_fuel: 0.0, cg_frac_mac: 0.25, enabled: true }
+        MassCase { name: "Mass case".into(), gross_mass: 30000.0, wing_fuel: 0.0, cg_frac_mac: 0.25, enabled: true, cg_x: 0.0, cg_y: 0.0 }
     }
 }
 
 impl MassCase {
     pub fn new(name: &str, gross: f64, fuel: f64, cg: f64) -> MassCase {
-        MassCase { name: name.into(), gross_mass: gross, wing_fuel: fuel, cg_frac_mac: cg, enabled: true }
+        MassCase { name: name.into(), gross_mass: gross, wing_fuel: fuel, cg_frac_mac: cg, enabled: true, cg_x: 0.0, cg_y: 0.0 }
     }
 }
 
@@ -418,6 +511,10 @@ pub struct DesignCriteria {
     pub gust_vd: f64,
     pub aeroelastic_margin: f64,
     pub include_roll_cases: bool,
+    /// Manoeuvre corner points of the V-n diagram and the level-flight case.
+    pub include_maneuver_cases: bool,
+    /// Flight points taken from the mission profile.
+    pub include_mission_cases: bool,
 }
 
 impl Default for DesignCriteria {
@@ -441,6 +538,8 @@ impl Default for DesignCriteria {
             gust_vd: 7.62,
             aeroelastic_margin: 1.15,
             include_roll_cases: true,
+            include_maneuver_cases: true,
+            include_mission_cases: true,
         }
     }
 }
@@ -476,6 +575,34 @@ impl DesignCriteria {
             CertBasis::Part23Normal | CertBasis::Part23Utility => -1.0,
             _ => self.n_min(mass_kg),
         }
+    }
+}
+
+/// A load case written by the user. It is analysed exactly as entered, next to (or instead
+/// of) the cases FlexLoads generates.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct UserCase {
+    pub enabled: bool,
+    pub name: String,
+    /// Name of the mass case to fly; the first enabled mass case when it matches none.
+    pub mass_case: String,
+    pub altitude: f64,
+    /// Fixed-wing: equivalent airspeed. Rotorcraft: true airspeed. [m/s]
+    pub speed: f64,
+    pub nz: f64,
+    /// Vertical gust, positive upward [m/s]. Fixed-wing: derived equivalent gust velocity,
+    /// whose Pratt increment is added to `nz`.
+    pub gust: f64,
+    /// Fixed-wing: aileron deflection [deg].
+    pub aileron_deg: f64,
+    /// Rotorcraft with collective control: rotor speed as a factor on nominal.
+    pub rpm_factor: f64,
+}
+
+impl Default for UserCase {
+    fn default() -> Self {
+        UserCase { enabled: true, name: "User case".into(), mass_case: String::new(), altitude: 0.0, speed: 50.0, nz: 1.0, gust: 0.0, aileron_deg: 0.0, rpm_factor: 1.0 }
     }
 }
 
@@ -554,6 +681,8 @@ pub struct Project {
     /// Fixed-wing aircraft, helicopter or multi-rotor. Rotorcraft use `rotor` and the mass cases.
     pub kind: VehicleKind,
     pub rotor: RotorSystem,
+    /// Load cases written by the user.
+    pub custom_cases: Vec<UserCase>,
 }
 
 impl Default for Project {
@@ -575,6 +704,7 @@ impl Default for Project {
             connectors: Vec::new(),
             kind: VehicleKind::FixedWing,
             rotor: RotorSystem::default(),
+            custom_cases: Vec::new(),
         }
     }
 }
@@ -614,14 +744,30 @@ impl Project {
             return e;
         }
         let (w, s, c) = (&self.wing, &self.structure, &self.criteria);
-        if w.span <= 0.0 || w.root_chord <= 0.0 || w.tip_chord <= 0.0 {
-            e.push("Wing span and chords must be positive.".to_string());
+        if w.planform_table {
+            if w.stations.len() < 2 {
+                e.push("A planform table needs at least two stations.".into());
+            } else {
+                if w.stations.iter().any(|s| s.chord <= 0.0) {
+                    e.push("Every planform station needs a positive chord.".into());
+                }
+                if w.stations.windows(2).any(|p| p[1].eta <= p[0].eta) || w.stations.iter().any(|s| !(0.0..=1.0).contains(&s.eta)) {
+                    e.push("Planform stations must run outboard in increasing span fraction between 0 and 1.".into());
+                }
+            }
+            if w.span <= 0.0 {
+                e.push("Wing span must be positive.".into());
+            }
+        } else {
+            if w.span <= 0.0 || w.root_chord <= 0.0 || w.tip_chord <= 0.0 {
+                e.push("Wing span and chords must be positive.".to_string());
+            }
+            if w.sweep_qc_deg.abs() >= 85.0 {
+                e.push("Quarter-chord sweep must be below 85 degrees.".into());
+            }
         }
-        if w.sweep_qc_deg.abs() > 60.0 {
-            e.push("Quarter-chord sweep must be within +/-60 degrees.".into());
-        }
-        if w.elastic_axis_frac <= 0.05 || w.elastic_axis_frac >= 0.95 {
-            e.push("Elastic axis must lie between 5 % and 95 % chord.".into());
+        if w.elastic_axis_frac <= 0.0 || w.elastic_axis_frac >= 1.0 {
+            e.push("Elastic axis must lie inside the chord.".into());
         }
         if w.cl_alpha <= 0.0 {
             e.push("Section lift-curve slope must be positive.".into());
@@ -666,8 +812,11 @@ impl Project {
                 e.push(format!("Mass case '{}' has no gross mass.", m.name));
             }
         }
-        if c.vc_eas <= 0.0 || c.vd_eas <= c.vc_eas {
-            e.push("VD must be greater than VC, and both positive.".into());
+        if c.vc_eas <= 0.0 || c.vd_eas <= 0.0 {
+            e.push("VC and VD must be positive.".into());
+        }
+        if c.ultimate_factor <= 0.0 {
+            e.push("Ultimate factor must be positive.".into());
         }
         if c.cl_max <= 0.0 || c.cl_min >= 0.0 {
             e.push("CL max must be positive and CL min negative.".into());
@@ -675,13 +824,68 @@ impl Project {
         if c.max_altitude > 20000.0 {
             e.push("The atmosphere model is valid up to 20 000 m.".into());
         }
-        if self.tail.arm <= 0.0 {
-            e.push("Tail arm must be positive.".into());
+        if self.tail.enabled && self.tail.arm.abs() < 1e-6 {
+            e.push("The balancing surface needs an arm: positive for a tail, negative for a canard. Switch it off for a tailless aircraft.".into());
         }
         if self.fuel.eta_outboard <= self.fuel.eta_inboard {
             e.push("Fuel tank outboard end must be outboard of the inboard end.".into());
         }
         e
+    }
+}
+
+impl Project {
+    /// Inputs that can be analysed but deserve a second look. They never stop a run; each is
+    /// reported as a finding: (title, explanation).
+    pub fn advisories(&self) -> Vec<(String, String)> {
+        let mut a: Vec<(String, String)> = Vec::new();
+        let mut note = |t: &str, d: &str| a.push((t.to_string(), d.to_string()));
+        if self.kind != VehicleKind::FixedWing {
+            let (r, v) = (&self.rotor, &self.rotor.envelope);
+            if v.n_max < 1.0 || v.n_min > 1.0 {
+                note("Load factors do not bracket 1 g", "The manoeuvre range leaves out level flight. That is allowed; check it is what you intend.");
+            }
+            if v.ultimate_factor < 1.0 {
+                note("Ultimate factor below 1", "Margins are checked at less than limit load.");
+            }
+            if r.blade.n_blades == 1 {
+                note("Single-bladed rotor", "The loads are those of the one blade; the unbalanced hub forces of a single-bladed rotor and its counterweight are not modelled.");
+            }
+            if r.blade.root_cutout > 0.5 {
+                note("Root cut-out beyond 50 % radius", "Momentum theory assumes the whole disc carries thrust; with so little blade the inflow estimate is poor.");
+            }
+            if r.control == crate::rotor::RotorControl::FixedPitchRpm && r.rpm > r.rpm_max {
+                note("Nominal rotor speed above the drive limit", "The nominal speed is higher than the maximum the drive can reach; trimmed cases stop at the drive limit.");
+            }
+            return a;
+        }
+        let (w, c) = (&self.wing, &self.criteria);
+        if c.vd_eas <= c.vc_eas {
+            note("VD is not above VC", "The dive speed is taken as 1.02 VC so the envelope stays closed. Enter the real dive speed for a meaningful VD case and flutter clearance.");
+        }
+        if c.ultimate_factor < 1.0 {
+            note("Ultimate factor below 1", "Margins are checked at less than limit load.");
+        }
+        if c.basis == CertBasis::Custom && (c.n_max_custom < 1.0 || c.n_min_custom > 1.0) {
+            note("Load factors do not bracket 1 g", "The manoeuvre range leaves out level flight. That is allowed; check it is what you intend.");
+        }
+        if !self.tail.enabled {
+            note("No balancing surface: pitch is not trimmed", "The wing carries the whole load and the pitching moment about the centre of gravity is left unbalanced. Elevon or reflex trim loads of a tailless aircraft are not computed.");
+        } else if self.tail.arm < 0.0 {
+            note("Balancing surface ahead of the wing (canard)", "Its balancing load is included; its downwash on the wing is not.");
+        }
+        if w.mean_sweep_deg().abs() > 45.0 {
+            note("Sweep beyond 45 degrees", "A single row of lifting vortices and a straight beam lose accuracy on highly swept wings; treat the loads as indicative.");
+        }
+        if w.span > 0.0 && w.area() > 0.0 && w.aspect_ratio() < 3.0 {
+            note("Aspect ratio below 3", "Beam theory and lifting-line aerodynamics assume a slender wing; a low-aspect-ratio wing needs a surface (plate/shell) model.");
+        }
+        if let Some(t) = w.table() {
+            if t[0].eta > 1e-6 || t[t.len() - 1].eta < 1.0 - 1e-6 {
+                note("Planform table does not span root to tip", "Inboard of the first station and outboard of the last, chord, leading edge and twist are held constant.");
+            }
+        }
+        a
     }
 }
 
@@ -801,6 +1005,8 @@ pub fn light_aircraft() -> Project {
     p.name = "Light aircraft".into();
     p.description = "Four-seat single-engine tourer with an unswept cantilever metal wing, Part 23 utility category.".into();
     p.wing = WingGeometry {
+        planform_table: false,
+        stations: Vec::new(),
         span: 10.9,
         root_chord: 1.63,
         tip_chord: 1.13,
@@ -835,7 +1041,7 @@ pub fn light_aircraft() -> Project {
     };
     p.fuel = FuelSystem { eta_inboard: 0.08, eta_outboard: 0.45, fuel_cg_frac: 0.35 };
     p.aileron = ControlSurface { enabled: true, eta_inboard: 0.58, eta_outboard: 0.96, chord_frac: 0.22, max_deflection_deg: 20.0 };
-    p.tail = TailGeometry { arm: 4.3, area: 3.1, fuselage_length: 8.2, fuselage_diameter: 1.2, wing_apex_x: 2.1 };
+    p.tail = TailGeometry { arm: 4.3, area: 3.1, fuselage_length: 8.2, fuselage_diameter: 1.2, wing_apex_x: 2.1, enabled: true };
     p.criteria = DesignCriteria {
         basis: CertBasis::Part23Utility,
         vc_eas: 62.0,
@@ -865,6 +1071,8 @@ pub fn hale_uav() -> Project {
     p.description =
         "High-altitude long-endurance UAV with a very flexible aspect-ratio 29 composite wing. Shows large deflections and reduced aeroelastic margins.".into();
     p.wing = WingGeometry {
+        planform_table: false,
+        stations: Vec::new(),
         span: 35.0,
         root_chord: 1.6,
         tip_chord: 0.8,
@@ -899,7 +1107,7 @@ pub fn hale_uav() -> Project {
     };
     p.fuel = FuelSystem { eta_inboard: 0.03, eta_outboard: 0.55, fuel_cg_frac: 0.40 };
     p.aileron = ControlSurface { enabled: true, eta_inboard: 0.75, eta_outboard: 0.97, chord_frac: 0.25, max_deflection_deg: 15.0 };
-    p.tail = TailGeometry { arm: 7.5, area: 5.5, fuselage_length: 13.0, fuselage_diameter: 1.1, wing_apex_x: 4.6 };
+    p.tail = TailGeometry { arm: 7.5, area: 5.5, fuselage_length: 13.0, fuselage_diameter: 1.1, wing_apex_x: 4.6, enabled: true };
     p.criteria = DesignCriteria {
         basis: CertBasis::Custom,
         n_max_custom: 2.5,
@@ -943,6 +1151,8 @@ pub fn goland_wing() -> Project {
     p.name = "Goland wing".into();
     p.description = "Uniform cantilever wing used world-wide to validate flutter codes. Strip-theory aerodynamics, sea level.".into();
     p.wing = WingGeometry {
+        planform_table: false,
+        stations: Vec::new(),
         span: 12.192,
         root_chord: 1.8288,
         tip_chord: 1.8288,
@@ -971,7 +1181,7 @@ pub fn goland_wing() -> Project {
     };
     p.fuel = FuelSystem { eta_inboard: 0.05, eta_outboard: 0.6, fuel_cg_frac: 0.4 };
     p.aileron = ControlSurface { enabled: true, eta_inboard: 0.65, eta_outboard: 0.95, chord_frac: 0.25, max_deflection_deg: 15.0 };
-    p.tail = TailGeometry { arm: 6.5, area: 4.5, fuselage_length: 11.0, fuselage_diameter: 1.3, wing_apex_x: 3.6 };
+    p.tail = TailGeometry { arm: 6.5, area: 4.5, fuselage_length: 11.0, fuselage_diameter: 1.3, wing_apex_x: 3.6, enabled: true };
     p.criteria = DesignCriteria {
         basis: CertBasis::Custom,
         n_max_custom: 3.0,
@@ -992,4 +1202,40 @@ pub fn goland_wing() -> Project {
     p.mission = vec![MissionSegment::new("Cruise", 3000.0, 0.25, 2600.0, 0.0, 60.0)];
     p.connectors = default_connectors();
     p
+}
+
+#[cfg(test)]
+mod planform_tests {
+    use super::*;
+
+    /// A station table that describes the trapezoid must give the trapezoid's numbers.
+    #[test]
+    fn table_reproduces_the_trapezoid() {
+        let a = WingGeometry::default();
+        let mut b = a.clone();
+        b.stations = a.stations_from_trapezoid();
+        b.planform_table = true;
+        let close = |x: f64, y: f64| (x - y).abs() <= 1e-9 * (1.0 + y.abs());
+        assert!(close(b.area(), a.area()) && close(b.mac(), a.mac()) && close(b.y_mac(), a.y_mac()) && close(b.x_le_mac(), a.x_le_mac()));
+        for k in 0..=20 {
+            let e = k as f64 / 20.0;
+            assert!(close(b.chord(e), a.chord(e)) && close(b.x_qc(e), a.x_qc(e)) && close(b.x_ea(e), a.x_ea(e)) && close(b.twist_rad(e), a.twist_rad(e)), "eta {}", e);
+        }
+    }
+
+    /// Area and mean chord of a cranked planform against hand integration.
+    #[test]
+    fn cranked_planform_integrals() {
+        let mut w = WingGeometry { span: 10.0, planform_table: true, ..Default::default() };
+        w.stations = vec![
+            PlanformStation { eta: 0.0, chord: 2.0, x_le: 0.0, twist_deg: 0.0 },
+            PlanformStation { eta: 0.4, chord: 2.0, x_le: 0.0, twist_deg: 0.0 },
+            PlanformStation { eta: 1.0, chord: 1.0, x_le: 0.5, twist_deg: -2.0 },
+        ];
+        // Half wing: 2 m x 2 m rectangle plus a 3 m trapezoid from 2 m to 1 m chord.
+        assert!((w.area() - 2.0 * (4.0 + 4.5)).abs() < 1e-12);
+        // Integral of c^2 dy over the half wing: 8 + 3 * (4 + 2 + 1) / 3 = 15.
+        assert!((w.mac() - 2.0 * 15.0 / 17.0).abs() < 1e-12);
+        assert!((w.chord(0.7) - 1.5).abs() < 1e-12 && (w.x_le(0.7) - 0.25).abs() < 1e-12);
+    }
 }

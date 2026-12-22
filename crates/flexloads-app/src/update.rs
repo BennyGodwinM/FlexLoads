@@ -58,24 +58,9 @@ pub struct UpdateState {
 
 impl Default for UpdateState {
     fn default() -> Self {
-        let mut s = UpdateState { repo: DEFAULT_REPO.into(), repo_edit: DEFAULT_REPO.into(), check_on_start: true, status: UpdateStatus::Idle, show: false, rx: None, started: false, announced: false };
-        if let Some(text) = settings_path().and_then(|p| std::fs::read_to_string(p).ok()) {
-            if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
-                if let Some(r) = v.get("update_repo").and_then(|x| x.as_str()).filter(|r| valid_repo(r)) {
-                    s.repo = r.to_string();
-                    s.repo_edit = r.to_string();
-                }
-                if let Some(b) = v.get("check_on_start").and_then(|x| x.as_bool()) {
-                    s.check_on_start = b;
-                }
-            }
-        }
-        s
+        let saved = crate::settings::Settings::load();
+        UpdateState { repo: saved.update_repo.clone(), repo_edit: saved.update_repo, check_on_start: saved.check_on_start, status: UpdateStatus::Idle, show: false, rx: None, started: false, announced: false }
     }
-}
-
-fn settings_path() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|d| PathBuf::from(d).join("FlexLoads").join("settings.json"))
 }
 
 /// `owner/name` in GitHub's character set. Anything else never reaches a command line or a URL.
@@ -213,12 +198,10 @@ fn open_url(url: &str) {
 
 impl UpdateState {
     fn save(&self) {
-        let Some(path) = settings_path() else { return };
-        if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
-        }
-        let v = serde_json::json!({ "update_repo": self.repo, "check_on_start": self.check_on_start });
-        let _ = std::fs::write(path, serde_json::to_string_pretty(&v).unwrap_or_default());
+        let mut s = crate::settings::Settings::load();
+        s.update_repo = self.repo.clone();
+        s.check_on_start = self.check_on_start;
+        s.save();
     }
 
     pub fn start_check(&mut self, ctx: &egui::Context) {
@@ -331,7 +314,7 @@ impl App {
                     if !r.notes.trim().is_empty() {
                         ui.add_space(4.0);
                         ui.label(RichText::new("What is new").color(th.muted).size(12.0));
-                        egui::Frame::none().fill(th.panel_alt).stroke(egui::Stroke::new(1.0, th.border)).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
+                        egui::Frame::none().fill(th.panel_alt).stroke(egui::Stroke::new(1.0_f32, th.border)).inner_margin(egui::Margin::same(8.0)).show(ui, |ui| {
                             egui::ScrollArea::vertical().max_height(170.0).auto_shrink([false, true]).show(ui, |ui| {
                                 ui.add(egui::Label::new(RichText::new(r.notes.trim()).size(12.5)).wrap());
                             });

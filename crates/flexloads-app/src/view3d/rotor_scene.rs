@@ -146,7 +146,7 @@ impl App {
         for (m, _) in &mounts {
             extent = extent.max(m[0].hypot(m[1]) + rad);
         }
-        let mut z_low = z_mean;
+        let z_low;
         if multi {
             let hub_r = (sys.arm.hub_radius as f32).max(0.04 * extent);
             let arm_r = (0.5 * sys.arm.outer_diameter as f32).max(0.008 * extent);
@@ -166,7 +166,7 @@ impl App {
                 segs.push(Seg { a: [-1.4 * hub_r, side * 1.5 * hub_r, foot], b: [1.4 * hub_r, side * 1.5 * hub_r, foot], color: dark_col, width: 2.5 });
             }
             z_low = zb - 2.4 * hub_r;
-        } else {
+        } else if mounts.len() == 1 {
             let m = mounts[0].0;
             let rc = 0.14 * rad;
             let zb = m[2] - 0.32 * rad;
@@ -201,9 +201,39 @@ impl App {
             }
             extent = extent.max(1.3 * rad);
             z_low = zs;
+        } else {
+            // Several rotors on one body: a plain fuselage spanning them, a pylon to each hub.
+            let (x0, x1) = mounts.iter().fold((f32::MAX, f32::MIN), |a, m| (a.0.min(m.0[0]), a.1.max(m.0[0])));
+            let y = mounts.iter().map(|m| m.0[1]).sum::<f32>() / mounts.len() as f32;
+            let z_min = mounts.iter().map(|m| m.0[2]).fold(f32::MAX, f32::min);
+            let rc = 0.14 * rad;
+            let zb = z_min - 0.32 * rad;
+            let rings = [
+                (x0 - 0.50 * rad, y, zb - 0.01 * rad, 0.04 * rad),
+                (x0 - 0.38 * rad, y, zb, 0.115 * rad),
+                (x0 - 0.20 * rad, y, zb, rc),
+                (x1 + 0.20 * rad, y, zb, rc),
+                (x1 + 0.38 * rad, y, zb + 0.01 * rad, 0.10 * rad),
+                (x1 + 0.50 * rad, y, zb + 0.02 * rad, 0.04 * rad),
+            ];
+            tube(&mut quads, &rings, 14, body_col, false);
+            for (m, _) in &mounts {
+                frustum(&mut quads, [m[0], y, zb + 0.5 * rc], [m[0], m[1], m[2] - 0.02 * rad], 0.03 * rad, 0.02 * rad, 8, dark_col);
+            }
+            let zs = zb - 1.55 * rc;
+            let xm = 0.5 * (x0 + x1);
+            for side in [1.0f32, -1.0] {
+                let ys = y + side * 0.95 * rc;
+                segs.push(Seg { a: [xm - 0.3 * rad, ys, zs], b: [xm + 0.3 * rad, ys, zs], color: dark_col, width: 2.5 });
+                for x in [-0.18f32, 0.18] {
+                    segs.push(Seg { a: [xm + x * rad, ys, zs], b: [xm + x * rad, y + side * 0.6 * rc, zb - 0.75 * rc], color: dark_col, width: 2.0 });
+                }
+            }
+            z_low = zs;
         }
 
-        let hot_rotor = case.filter(|_| multi).map(|c| c.def.rotor_index);
+        let several = mounts.len() > 1;
+        let hot_rotor = case.filter(|_| several).map(|c| c.def.rotor_index);
         let nb = blade.n_blades.clamp(1, 12);
         let thrust_ref = rr.map(|r| r.cases.iter().filter(|c| !c.limited).map(|c| c.thrust).fold(1e-9, f64::max)).unwrap_or(1.0);
         for (i, (m, clockwise)) in mounts.iter().enumerate() {
@@ -252,7 +282,7 @@ impl App {
             }
             if self.view.arrows {
                 if let Some(c) = case {
-                    if !multi || hot_rotor == Some(i) {
+                    if !several || hot_rotor == Some(i) {
                         let len = (c.thrust / thrust_ref) as f32 * 0.9 * rad;
                         segs.push(Seg { a: [m[0], m[1], m[2] + 0.03 * rad], b: [m[0], m[1], m[2] + 0.03 * rad + len], color: th.ok, width: 2.2 });
                     }
@@ -268,7 +298,7 @@ impl App {
         let x_mid = if multi { 0.0 } else { mounts[0].0[0] + 0.3 * rad };
         let centre: P3 = [x_mid, 0.0, 0.5 * (z_mean + z_low)];
         let radius = (1.05 * extent).max(1e-3);
-        let scale = 0.46 * rect.width().min(rect.height() * 1.6) / radius * self.view.zoom;
+        let scale = 0.46 * rect.width().min(rect.height() * if multi { 1.05 } else { 1.6 }) / radius * self.view.zoom;
         let origin = rect.center() + self.view.pan;
         let project = |q: P3| -> Pos2 {
             let d = sub(q, centre);
@@ -314,7 +344,7 @@ impl App {
                         for e in 0..4 {
                             let (a, b) = (pts[e], pts[(e + 1) % 4]);
                             if (b - a).length_sq() > 0.25 {
-                                shapes.push(Shape::line_segment([a, b], Stroke::new(0.7, outline)));
+                                shapes.push(Shape::line_segment([a, b], Stroke::new(0.7_f32, outline)));
                             }
                         }
                     }
@@ -382,12 +412,12 @@ impl App {
                 let t = t0 + 0.5 / steps as f32;
                 painter.rect_filled(r, Rounding::ZERO, theme::rainbow(if lg.reversed { 1.0 - t } else { t }));
             }
-            painter.rect_stroke(bar, Rounding::ZERO, Stroke::new(1.0, th.border));
+            painter.rect_stroke(bar, Rounding::ZERO, Stroke::new(1.0_f32, th.border));
             for i in 0..=4 {
                 let t = i as f32 / 4.0;
                 let v = lg.min + t * (lg.max - lg.min);
                 let yy = bar.max.y - t * bar.height();
-                painter.line_segment([Pos2::new(bar.min.x - 4.0, yy), Pos2::new(bar.min.x, yy)], Stroke::new(1.0, th.text));
+                painter.line_segment([Pos2::new(bar.min.x - 4.0, yy), Pos2::new(bar.min.x, yy)], Stroke::new(1.0_f32, th.text));
                 painter.text(Pos2::new(bar.min.x - 7.0, yy), Align2::RIGHT_CENTER, theme::eng(v as f64), FontId::proportional(12.0), th.text);
             }
             painter.text(Pos2::new(bar.max.x, bar.min.y - 10.0), Align2::RIGHT_BOTTOM, &lg.title, theme::bold(12.5), th.text);
@@ -396,7 +426,7 @@ impl App {
         let o = Pos2::new(rect.min.x + 46.0, rect.max.y - 44.0);
         for (axis, name, color) in [([1.0, 0.0, 0.0], "X aft", th.error), ([0.0, 1.0, 0.0], "Y", th.ok), ([0.0, 0.0, 1.0], "Z up", th.info)] {
             let tip = o + Vec2::new(dot(axis, right), -dot(axis, up)) * 30.0;
-            painter.line_segment([o, tip], Stroke::new(2.0, color));
+            painter.line_segment([o, tip], Stroke::new(2.0_f32, color));
             painter.text(tip + (tip - o).normalized() * 9.0, Align2::CENTER_CENTER, name, FontId::proportional(11.0), color);
         }
         painter.text(Pos2::new(rect.center().x, rect.max.y - 10.0), Align2::CENTER_BOTTOM, "Drag: rotate    Right-drag: pan    Wheel: zoom    Double-click: fit", FontId::proportional(11.5), th.muted);

@@ -91,8 +91,8 @@ impl App {
         cells(ui, &th, 3, &titles, area, |ui, i, size| match i {
             0 => {
                 plot("rp_hover_power", "Thrust per rotor [N]", &format!("Shaft power [{}]", punit), size).include_y(0.0).show(ui, |pu| {
-                    pu.line(Line::new(pts(hs.iter().map(|s| s.thrust), hs.iter().map(|s| s.power * ps))).color(SERIES[0]).width(2.0).name("Shaft power"));
-                    pu.points(Points::new(limited_pts(hs, &|s| s.thrust, &|s| s.power * ps)).color(th.error).radius(4.0).shape(MarkerShape::Cross).name("Thrust-limited"));
+                    pu.line(Line::new(pts(hs.iter().map(|s| s.thrust), hs.iter().map(|s| s.power * ps))).color(SERIES[0]).width(2.0_f32).name("Shaft power"));
+                    pu.points(Points::new(limited_pts(hs, &|s| s.thrust, &|s| s.power * ps)).color(th.error).radius(4.0_f32).shape(MarkerShape::Cross).name("Thrust-limited"));
                     if let Some(t) = hover_thrust {
                         pu.vline(VLine::new(t).color(th.muted).style(LineStyle::dashed_loose()).name("1 g hover"));
                     }
@@ -100,14 +100,14 @@ impl App {
             }
             1 => {
                 plot("rp_hover_fm", "Thrust / hover thrust", "Figure of merit", size).include_y(0.0).include_y(1.0).show(ui, |pu| {
-                    pu.line(Line::new(pts(hs.iter().map(|s| s.x), hs.iter().map(|s| s.figure_of_merit))).color(SERIES[2]).width(2.0).name("Figure of merit"));
+                    pu.line(Line::new(pts(hs.iter().map(|s| s.x), hs.iter().map(|s| s.figure_of_merit))).color(SERIES[2]).width(2.0_f32).name("Figure of merit"));
                     pu.vline(VLine::new(1.0).color(th.muted).style(LineStyle::dashed_loose()).name("1 g hover"));
                 });
             }
             2 => {
                 plot("rp_hover_ctrl", "Thrust per rotor [N]", control, size).show(ui, |pu| {
-                    pu.line(Line::new(pts(hs.iter().map(|s| s.thrust), hs.iter().map(&ctrl))).color(SERIES[1]).width(2.0).name(control));
-                    pu.points(Points::new(limited_pts(hs, &|s| s.thrust, &ctrl)).color(th.error).radius(4.0).shape(MarkerShape::Cross).name("Thrust-limited"));
+                    pu.line(Line::new(pts(hs.iter().map(|s| s.thrust), hs.iter().map(&ctrl))).color(SERIES[1]).width(2.0_f32).name(control));
+                    pu.points(Points::new(limited_pts(hs, &|s| s.thrust, &ctrl)).color(th.error).radius(4.0_f32).shape(MarkerShape::Cross).name("Thrust-limited"));
                     if fixed {
                         pu.hline(HLine::new(sys.rpm_max).color(th.error).style(LineStyle::dashed_loose()).name("Maximum speed"));
                     }
@@ -115,21 +115,21 @@ impl App {
             }
             3 => {
                 plot("rp_speed_power", "Airspeed [m/s]", &format!("Shaft power [{}]", punit), size).include_y(0.0).show(ui, |pu| {
-                    pu.line(Line::new(pts(ss.iter().map(|s| s.x), ss.iter().map(|s| s.power * ps))).color(SERIES[0]).width(2.0).name("Shaft power"));
-                    pu.points(Points::new(limited_pts(ss, &|s| s.x, &|s| s.power * ps)).color(th.error).radius(4.0).shape(MarkerShape::Cross).name("Thrust-limited"));
+                    pu.line(Line::new(pts(ss.iter().map(|s| s.x), ss.iter().map(|s| s.power * ps))).color(SERIES[0]).width(2.0_f32).name("Shaft power"));
+                    pu.points(Points::new(limited_pts(ss, &|s| s.x, &|s| s.power * ps)).color(th.error).radius(4.0_f32).shape(MarkerShape::Cross).name("Thrust-limited"));
                     pu.vline(VLine::new(v_max).color(th.muted).style(LineStyle::dashed_loose()).name("VH"));
                 });
             }
             4 => {
                 plot("rp_speed_ctrl", "Airspeed [m/s]", control, size).show(ui, |pu| {
-                    pu.line(Line::new(pts(ss.iter().map(|s| s.x), ss.iter().map(&ctrl))).color(SERIES[1]).width(2.0).name(control));
+                    pu.line(Line::new(pts(ss.iter().map(|s| s.x), ss.iter().map(&ctrl))).color(SERIES[1]).width(2.0_f32).name(control));
                     pu.vline(VLine::new(v_max).color(th.muted).style(LineStyle::dashed_loose()).name("VH"));
                 });
             }
             _ => {
                 plot("rp_speed_vib", "Airspeed [m/s]", "Moment [N m]", size).include_y(0.0).show(ui, |pu| {
-                    pu.line(Line::new(pts(ss.iter().map(|s| s.x), ss.iter().map(|s| s.vib_bending))).color(SERIES[3]).width(2.0).name("Blade bending, half peak-to-peak"));
-                    pu.line(Line::new(pts(ss.iter().map(|s| s.x), ss.iter().map(|s| s.hub_moment))).color(SERIES[4]).width(2.0).name("Hub moment (1/rev)"));
+                    pu.line(Line::new(pts(ss.iter().map(|s| s.x), ss.iter().map(|s| s.vib_bending))).color(SERIES[3]).width(2.0_f32).name("Blade bending, half peak-to-peak"));
+                    pu.line(Line::new(pts(ss.iter().map(|s| s.x), ss.iter().map(|s| s.hub_moment))).color(SERIES[4]).width(2.0_f32).name("Hub moment (1/rev)"));
                     pu.vline(VLine::new(v_max).color(th.muted).style(LineStyle::dashed_loose()).name("VH"));
                 });
             }
@@ -180,8 +180,8 @@ impl App {
                     pu.line(Line::new(pts(x.iter().cloned(), r.env_bend_max.iter().cloned())).color(th.muted).style(dashed).name("Envelope, all cases"));
                     pu.line(Line::new(pts(x.iter().cloned(), r.env_bend_min.iter().cloned())).color(th.muted).style(dashed));
                     if let Some(c) = c {
-                        pu.line(Line::new(pts(x.iter().cloned(), c.bend_max.iter().cloned())).color(SERIES[0]).width(2.0).name("Maximum over a revolution"));
-                        pu.line(Line::new(pts(x.iter().cloned(), c.bend_min.iter().cloned())).color(SERIES[1]).width(2.0).name("Minimum over a revolution"));
+                        pu.line(Line::new(pts(x.iter().cloned(), c.bend_max.iter().cloned())).color(SERIES[0]).width(2.0_f32).name("Maximum over a revolution"));
+                        pu.line(Line::new(pts(x.iter().cloned(), c.bend_min.iter().cloned())).color(SERIES[1]).width(2.0_f32).name("Minimum over a revolution"));
                     }
                     pu.hline(HLine::new(0.0).color(th.border));
                     let mut points: Vec<(f64, f64, usize)> = Vec::new();
@@ -199,7 +199,7 @@ impl App {
                 plot("bl_margin", "Radius r / R", "Margin of safety", size).include_y(0.0).show(ui, |pu| {
                     pu.line(Line::new(pts(x.iter().cloned(), r.env_margin.iter().map(|m| m.min(3.0)))).color(th.muted).style(dashed).name("Lowest, all cases"));
                     if let Some(c) = c {
-                        pu.line(Line::new(pts(x.iter().cloned(), c.margin.iter().map(|m| m.min(3.0)))).color(SERIES[0]).width(2.0).name("This case"));
+                        pu.line(Line::new(pts(x.iter().cloned(), c.margin.iter().map(|m| m.min(3.0)))).color(SERIES[0]).width(2.0_f32).name("This case"));
                     }
                     pu.hline(HLine::new(0.0).color(th.error).name("MS = 0"));
                     let points: Vec<(f64, f64, usize)> = (0..x.len()).filter(|&k| r.env_margin_case[k] > 0).map(|k| (x[k], r.env_margin[k].min(3.0), r.env_margin_case[k])).collect();
@@ -212,8 +212,8 @@ impl App {
                 plot("bl_strain", "Radius r / R", "Strain [microstrain]", size).include_y(0.0).show(ui, |pu| {
                     pu.line(Line::new(pts(x.iter().cloned(), r.env_alt_strain.iter().map(|s| s * 1.0e6))).color(th.muted).style(dashed).name("Alternating, all cases"));
                     if let Some(c) = c {
-                        pu.line(Line::new(pts(x.iter().cloned(), c.strain.iter().map(|s| s * 1.0e6))).color(SERIES[0]).width(2.0).name("Peak (bending + centrifugal)"));
-                        pu.line(Line::new(pts(x.iter().cloned(), c.alt_strain.iter().map(|s| s * 1.0e6))).color(SERIES[3]).width(2.0).name("Alternating"));
+                        pu.line(Line::new(pts(x.iter().cloned(), c.strain.iter().map(|s| s * 1.0e6))).color(SERIES[0]).width(2.0_f32).name("Peak (bending + centrifugal)"));
+                        pu.line(Line::new(pts(x.iter().cloned(), c.alt_strain.iter().map(|s| s * 1.0e6))).color(SERIES[3]).width(2.0_f32).name("Alternating"));
                     }
                     pu.hline(HLine::new(limit_strain).color(th.error).style(dashed).name("Allowable / ultimate factor"));
                     pu.hline(HLine::new(endurance).color(th.warn).style(dashed).name("Endurance"));
@@ -222,21 +222,21 @@ impl App {
             3 => {
                 plot("bl_root_psi", "Azimuth [deg]  (0 = over the tail, 90 = advancing side)", "Root flap bending [N m]", size).include_x(0.0).include_x(360.0).show(ui, |pu| {
                     if let Some(c) = c {
-                        pu.line(Line::new(pts(azimuth(&c.root_bend_psi), c.root_bend_psi.iter().cloned())).color(SERIES[0]).width(2.0).name("Root bending"));
+                        pu.line(Line::new(pts(azimuth(&c.root_bend_psi), c.root_bend_psi.iter().cloned())).color(SERIES[0]).width(2.0_f32).name("Root bending"));
                     }
                 });
             }
             4 => {
                 plot("bl_tip_psi", "Azimuth [deg]", "Tip deflection [mm]", size).include_x(0.0).include_x(360.0).show(ui, |pu| {
                     if let Some(c) = c {
-                        pu.line(Line::new(pts(azimuth(&c.tip_psi), c.tip_psi.iter().map(|w| w * 1000.0))).color(SERIES[2]).width(2.0).name("Tip deflection"));
+                        pu.line(Line::new(pts(azimuth(&c.tip_psi), c.tip_psi.iter().map(|w| w * 1000.0))).color(SERIES[2]).width(2.0_f32).name("Tip deflection"));
                     }
                 });
             }
             _ => {
                 plot("bl_lift", "Radius r / R", "Lift [N/m]", size).include_y(0.0).show(ui, |pu| {
                     if let Some(c) = c {
-                        pu.line(Line::new(pts(xm.iter().cloned(), c.lift.iter().cloned())).color(SERIES[4]).width(2.0).name("Mean over a revolution"));
+                        pu.line(Line::new(pts(xm.iter().cloned(), c.lift.iter().cloned())).color(SERIES[4]).width(2.0_f32).name("Mean over a revolution"));
                     }
                 });
             }
@@ -269,17 +269,17 @@ impl App {
             let ymax = fan.freq_hz.iter().flat_map(|m| m.iter().cloned()).fold(0.0, f64::max) * 1.08;
             let top = fan.rpm.last().copied().unwrap_or(1.0);
             plot("fan_plot", "Rotor speed [rpm]", "Frequency [Hz]", size).include_x(0.0).include_y(0.0).show(ui, |pu| {
-                pu.polygon(Polygon::new(PlotPoints::from(vec![[lo, 0.0], [hi, 0.0], [hi, ymax], [lo, ymax]])).fill_color(th.accent.gamma_multiply(0.12)).stroke(Stroke::new(1.0, th.accent.gamma_multiply(0.5))).name("Operating band"));
+                pu.polygon(Polygon::new(PlotPoints::from(vec![[lo, 0.0], [hi, 0.0], [hi, ymax], [lo, ymax]])).fill_color(th.accent.gamma_multiply(0.12)).stroke(Stroke::new(1.0_f32, th.accent.gamma_multiply(0.5))).name("Operating band"));
                 let rays = (2 * nb).max(8);
                 for k in 1..=rays {
                     let end = top.min(ymax * 60.0 / k as f64);
                     let passing = k % nb == 0;
                     let color = if passing { th.text.gamma_multiply(0.75) } else { th.muted.gamma_multiply(0.7) };
-                    pu.line(Line::new(PlotPoints::from(vec![[0.0, 0.0], [end, k as f64 * end / 60.0]])).color(color).style(LineStyle::dashed_loose()).width(if passing { 1.4 } else { 1.0 }));
+                    pu.line(Line::new(PlotPoints::from(vec![[0.0, 0.0], [end, k as f64 * end / 60.0]])).color(color).style(LineStyle::dashed_loose()).width(if passing { 1.4 } else { 1.0_f32 }));
                     pu.text(Text::new(PlotPoint::new(end, k as f64 * end / 60.0), RichText::new(format!("{}/rev", k)).size(11.0).color(color)).anchor(Align2::RIGHT_BOTTOM));
                 }
                 for (j, f) in fan.freq_hz.iter().enumerate() {
-                    pu.line(Line::new(pts(fan.rpm.iter().cloned(), f.iter().cloned())).color(SERIES[j % SERIES.len()]).width(2.2).name(format!("Flap mode {}", j + 1)));
+                    pu.line(Line::new(pts(fan.rpm.iter().cloned(), f.iter().cloned())).color(SERIES[j % SERIES.len()]).width(2.2_f32).name(format!("Flap mode {}", j + 1)));
                 }
                 if r.arm_freq_hz > 0.0 && r.arm_freq_hz < ymax {
                     pu.hline(HLine::new(r.arm_freq_hz).color(SERIES[6]).style(LineStyle::dashed_dense()).name("Arm first bending"));
@@ -302,8 +302,8 @@ impl App {
                         }
                     }
                 }
-                pu.points(Points::new(PlotPoints::from(cold)).color(th.muted).radius(3.5).shape(MarkerShape::Circle).name("Crossing outside the band"));
-                pu.points(Points::new(PlotPoints::from(hot)).color(th.error).radius(5.0).shape(MarkerShape::Diamond).name("Crossing inside the band"));
+                pu.points(Points::new(PlotPoints::from(cold)).color(th.muted).radius(3.5_f32).shape(MarkerShape::Circle).name("Crossing outside the band"));
+                pu.points(Points::new(PlotPoints::from(hot)).color(th.error).radius(5.0_f32).shape(MarkerShape::Diamond).name("Crossing inside the band"));
             });
             ui.vertical(|ui| {
                 ui.set_width(side);
@@ -356,6 +356,7 @@ impl App {
         let p = res.project();
         let sys = &p.rotor;
         let multi = p.kind == VehicleKind::Multirotor;
+        let several = sys.rotors.len() > 1;
         let has_arms = r.cases.iter().any(|c| c.arm.is_some());
         let avail = page.rest(ui);
         let left_w = (avail.x * 0.38).clamp(260.0, 520.0);
@@ -364,7 +365,7 @@ impl App {
             // ---- plan view ----------------------------------------------------------------------
             let (rect, _) = ui.allocate_exact_size(Vec2::new(left_w, avail.y - 4.0), Sense::hover());
             let painter = ui.painter_at(rect);
-            painter.rect(rect, Rounding::same(4.0), th.panel_alt, Stroke::new(1.0, th.border));
+            painter.rect(rect, Rounding::same(4.0), th.panel_alt, Stroke::new(1.0_f32, th.border));
             let rad = sys.blade.radius;
             let extent = sys.rotors.iter().map(|m| m.x.abs().max(m.y.abs()) + rad).fold(1.25 * rad, f64::max) as f32;
             let scale = 0.44 * rect.width().min(rect.height() - 50.0) / extent;
@@ -372,13 +373,22 @@ impl App {
             let at = |x: f64, y: f64| centre + Vec2::new(y as f32, x as f32) * scale;
             painter.text(rect.left_top() + Vec2::new(10.0, 8.0), Align2::LEFT_TOP, "Plan view", theme::bold(12.5), th.text);
             painter.text(egui::pos2(rect.center().x, rect.min.y + 10.0), Align2::CENTER_TOP, "FORWARD", FontId::proportional(11.0), th.muted);
-            painter.arrow(egui::pos2(rect.center().x, rect.min.y + 44.0), Vec2::new(0.0, -16.0), Stroke::new(1.5, th.muted));
+            painter.arrow(egui::pos2(rect.center().x, rect.min.y + 44.0), Vec2::new(0.0, -16.0), Stroke::new(1.5_f32, th.muted));
             let body = if th.dark { Color32::from_rgb(0x6c, 0x76, 0x86) } else { Color32::from_rgb(0xb4, 0xbe, 0xcc) };
             if multi {
                 for m in &sys.rotors {
                     painter.line_segment([at(0.0, 0.0), at(m.x, m.y)], Stroke::new((sys.arm.outer_diameter as f32 * scale).clamp(2.5, 9.0), body));
                 }
                 painter.circle_filled(at(0.0, 0.0), (sys.arm.hub_radius as f32 * scale).max(6.0), body);
+            } else if sys.rotors.len() > 1 {
+                // One body carrying several rotors.
+                let (x0, x1) = sys.rotors.iter().fold((f64::MAX, f64::MIN), |a, m| (a.0.min(m.x), a.1.max(m.x)));
+                let y = sys.rotors.iter().map(|m| m.y).sum::<f64>() / sys.rotors.len() as f64;
+                let half = Vec2::new(0.14 * rad as f32 * scale, 0.0);
+                painter.rect_filled(egui::Rect::from_min_max(at(x0 - 0.35 * rad, y) - half, at(x1 + 0.35 * rad, y) + half), Rounding::same(0.12 * rad as f32 * scale), body);
+                for m in &sys.rotors {
+                    painter.line_segment([at(m.x, y), at(m.x, m.y)], Stroke::new(3.0_f32, body));
+                }
             } else {
                 // Schematic fuselage and tail boom.
                 let nose = at(-0.55 * rad, 0.0);
@@ -388,17 +398,24 @@ impl App {
             }
             for (i, m) in sys.rotors.iter().enumerate() {
                 let c = at(m.x, m.y);
-                let hot = current.map(|c| multi && c.def.rotor_index == i).unwrap_or(false);
+                let hot = current.map(|c| several && c.def.rotor_index == i).unwrap_or(false);
                 let ring = if hot { th.accent } else { th.muted };
-                painter.circle(c, rad as f32 * scale, if hot { th.accent.gamma_multiply(0.14) } else { Color32::TRANSPARENT }, Stroke::new(if hot { 2.0 } else { 1.2 }, ring));
+                painter.circle(c, rad as f32 * scale, if hot { th.accent.gamma_multiply(0.14) } else { Color32::TRANSPARENT }, Stroke::new(if hot { 2.0 } else { 1.2_f32 }, ring));
                 painter.circle_filled(c, 3.0, ring);
                 painter.text(c - Vec2::new(0.0, 9.0), Align2::CENTER_BOTTOM, &m.name, theme::bold(11.5), th.text);
                 painter.text(c + Vec2::new(0.0, 8.0), Align2::CENTER_TOP, if m.clockwise { "CW" } else { "CCW" }, FontId::proportional(11.0), th.muted);
-                if let (true, Some(cs)) = (hot || !multi, current) {
+                if let (true, Some(cs)) = (hot || !several, current) {
                     painter.text(c + Vec2::new(0.0, 22.0), Align2::CENTER_TOP, force_text(cs.thrust), FontId::proportional(11.5), th.accent);
                 }
             }
-            let caption = if multi { "The highlighted rotor is the one the selected case loads hardest." } else { "Main rotor only; the tail rotor is not modelled." };
+            // Centre of gravity of the mass case the selected case flies.
+            if let Some(mc) = current.and_then(|c| p.mass_cases.iter().find(|m| m.name == c.def.mass_name)) {
+                let g = at(mc.cg_x, mc.cg_y);
+                painter.line_segment([g - Vec2::new(6.0, 0.0), g + Vec2::new(6.0, 0.0)], Stroke::new(1.6_f32, th.warn));
+                painter.line_segment([g - Vec2::new(0.0, 6.0), g + Vec2::new(0.0, 6.0)], Stroke::new(1.6_f32, th.warn));
+                painter.text(g + Vec2::new(8.0, -8.0), Align2::LEFT_BOTTOM, "CG", FontId::proportional(11.0), th.warn);
+            }
+            let caption = if several { "Highlighted: the rotor the selected case solves.\nThrust is shared so that it balances about the CG." } else { "One rotor of this design is analysed; a tail rotor is not modelled." };
             painter.text(rect.center_bottom() - Vec2::new(0.0, 8.0), Align2::CENTER_BOTTOM, caption, FontId::proportional(11.0), th.muted);
 
             // ---- loads table --------------------------------------------------------------------

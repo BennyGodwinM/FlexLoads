@@ -47,6 +47,8 @@ pub enum Node {
     Layout,
     Arms,
     RotorEnvelope,
+    /// The user's own load cases (both vehicle types).
+    CustomCases,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -231,6 +233,7 @@ pub enum SortKey {
 
 pub struct App {
     pub th: Theme,
+    #[allow(dead_code)]
     pub has_icons: bool,
     pub project: Project,
     pub path: Option<PathBuf>,
@@ -280,7 +283,7 @@ pub struct App {
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> App {
         let has_icons = theme::install_fonts(&cc.egui_ctx);
-        let th = Theme::new(false);
+        let th = Theme::new(crate::settings::Settings::load().dark);
         th.apply(&cc.egui_ctx);
         let mut app = App {
             th,
@@ -583,6 +586,11 @@ impl App {
             Action::ToggleTheme => {
                 self.th = Theme::new(!self.th.dark);
                 self.th.apply(ctx);
+                if self.script.is_none() {
+                    let mut s = crate::settings::Settings::load();
+                    s.dark = self.th.dark;
+                    s.save();
+                }
             }
             Action::Select(n) => {
                 self.node = n;
@@ -773,7 +781,7 @@ impl App {
     }
 
     fn shortcuts(&mut self, ctx: &egui::Context) {
-        let mut hit = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_key(m, k));
+        let hit = |m: Modifiers, k: Key| ctx.input_mut(|i| i.consume_key(m, k));
         if hit(Modifiers::CTRL | Modifiers::SHIFT, Key::S) {
             self.act(Action::SaveAs);
         }
@@ -1033,7 +1041,7 @@ impl App {
                                 });
                             });
                             theme::ribbon_group(ui, &th, "Appearance", |ui| {
-                                b(ui, icon::THEME, if th.dark { "Light\nTheme" } else { "Dark\nTheme" }, "Switch between the light and dark workbench themes", true, Action::ToggleTheme);
+                                b(ui, icon::THEME, if th.dark { "Light\nTheme" } else { "Dark\nTheme" }, "Switch between the light theme and the OLED dark theme (true black)", true, Action::ToggleTheme);
                             });
                         }
                         RibbonTab::Learn => {
@@ -1114,7 +1122,7 @@ impl App {
                 egui::ScrollArea::vertical().max_height(ctx.screen_rect().height() - 220.0).show(ui, |ui| {
                 for (i, name) in model::TEMPLATE_NAMES.iter().enumerate() {
                     let p = model::template(i);
-                    egui::Frame::none().fill(th.panel_alt).stroke(Stroke::new(1.0, th.border)).rounding(Rounding::same(5.0)).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
+                    egui::Frame::none().fill(th.panel_alt).stroke(Stroke::new(1.0_f32, th.border)).rounding(Rounding::same(5.0)).inner_margin(egui::Margin::same(10.0)).show(ui, |ui| {
                         ui.horizontal(|ui| {
                             ui.label(RichText::new(icon::AIRPLANE).font(theme::icon_font(24.0)).color(th.accent));
                             ui.vertical(|ui| {

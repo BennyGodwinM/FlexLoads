@@ -22,6 +22,7 @@ pub mod export;
 pub mod model;
 pub mod numerics;
 pub mod rotor;
+pub mod rotor_cases;
 pub mod solver;
 pub mod stability;
 pub mod validation;

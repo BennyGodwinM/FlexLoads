@@ -445,6 +445,8 @@ pub enum CaseType {
     Roll,
     Level,
     Mission,
+    /// A case entered by the user.
+    Custom,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -604,8 +606,13 @@ impl AeroelasticSolver {
         let rhs1 = nz * weight - s_l0 - s_ln * nz;
         let rhs2 = -m_0 - m_n * nz;
         let den = m_a + lt * s_la;
-        let alpha = if den.abs() > 1e-9 { (rhs2 + lt * rhs1) / den } else { 0.0 };
-        let tail = rhs1 - s_la * alpha;
+        let (alpha, tail) = if p.tail.enabled {
+            let alpha = if den.abs() > 1e-9 { (rhs2 + lt * rhs1) / den } else { 0.0 };
+            (alpha, rhs1 - s_la * alpha)
+        } else {
+            // No balancing surface: the wing carries the whole load and pitch is left untrimmed.
+            (if s_la.abs() > 1e-9 { rhs1 / s_la } else { 0.0 }, 0.0)
+        };
         let cl = if q > 1e-9 { nz * weight / (q * me.area) } else { 0.0 };
 
         let mut lift: Vec<f64> = (0..n).map(|i| alpha * la[i] + l0[i] + nz * ln[i]).collect();

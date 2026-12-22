@@ -389,7 +389,20 @@ impl App {
         let up: P3 = cross(cam, right);
         let centre: P3 = [0.5 * (x_min + x_max), 0.0, zc * 0.5];
         let radius = (0.25 * (x_max - x_min).powi(2) + semi * semi).sqrt().max(1.0);
-        let scale = 0.46 * rect.width().min(rect.height() * 1.6) / radius * self.view.zoom;
+        // Fit the model's bounding box as the camera sees it, so that a top or front view
+        // uses the pane as well as the isometric view does.
+        let (mut ext_r, mut ext_u) = (1e-3f32, 1e-3f32);
+        for &x in &[x_min, x_max] {
+            for &y in &[-semi, semi] {
+                for &z in &[-0.08 * semi, 0.22 * semi] {
+                    let d: P3 = [x - centre[0], y - centre[1], z - centre[2]];
+                    ext_r = ext_r.max((d[0] * right[0] + d[1] * right[1] + d[2] * right[2]).abs());
+                    ext_u = ext_u.max((d[0] * up[0] + d[1] * up[1] + d[2] * up[2]).abs());
+                }
+            }
+        }
+        let _ = radius;
+        let scale = 0.45 * (rect.width() / ext_r).min((rect.height() - 70.0) / ext_u) * self.view.zoom;
         let origin = rect.center() + self.view.pan;
         let project = |q: P3| -> Pos2 {
             let d = sub(q, centre);
@@ -429,7 +442,7 @@ impl App {
                 for e in 0..4 {
                     let (a, b) = (pts[e], pts[(e + 1) % 4]);
                     if (b - a).length_sq() > 0.25 {
-                        shapes.push(Shape::line_segment([a, b], Stroke::new(0.7, edge_col)));
+                        shapes.push(Shape::line_segment([a, b], Stroke::new(0.7_f32, edge_col)));
                     }
                 }
             }
@@ -468,7 +481,7 @@ impl App {
             if let Some((_, k)) = best {
                 let s = &stations[k];
                 for side in [1.0f32, -1.0] {
-                    painter.line_segment([project(s.point(0.0, side)), project(s.point(1.0, side))], Stroke::new(2.0, th.accent));
+                    painter.line_segment([project(s.point(0.0, side)), project(s.point(1.0, side))], Stroke::new(2.0_f32, th.accent));
                 }
                 let mut text = format!(
                     "Station {} of {}   y = {:.2} m ({:.0} %)\nDeflection {:.3} m   twist {:.2} deg\nShear {:.1} kN   bending {:.1} kN m   torque {:.1} kN m",
@@ -493,7 +506,7 @@ impl App {
                 if box_rect.max.y > rect.max.y {
                     box_rect = box_rect.translate(Vec2::new(0.0, -(box_rect.height() + 32.0)));
                 }
-                painter.rect(box_rect, Rounding::same(4.0), th.panel, Stroke::new(1.0, th.border));
+                painter.rect(box_rect, Rounding::same(4.0), th.panel, Stroke::new(1.0_f32, th.border));
                 painter.galley(box_rect.min + Vec2::splat(6.0), galley, th.text);
                 if resp.clicked() {
                     self.station = k;
@@ -537,12 +550,12 @@ impl App {
                 let t = t0 + 0.5 / steps as f32;
                 painter.rect_filled(r, Rounding::ZERO, theme::rainbow(if lg.reversed { 1.0 - t } else { t }));
             }
-            painter.rect_stroke(bar, Rounding::ZERO, Stroke::new(1.0, th.border));
+            painter.rect_stroke(bar, Rounding::ZERO, Stroke::new(1.0_f32, th.border));
             for i in 0..=4 {
                 let t = i as f32 / 4.0;
                 let v = lg.min + t * (lg.max - lg.min);
                 let yy = bar.max.y - t * bar.height();
-                painter.line_segment([Pos2::new(bar.min.x - 4.0, yy), Pos2::new(bar.min.x, yy)], Stroke::new(1.0, th.text));
+                painter.line_segment([Pos2::new(bar.min.x - 4.0, yy), Pos2::new(bar.min.x, yy)], Stroke::new(1.0_f32, th.text));
                 painter.text(Pos2::new(bar.min.x - 7.0, yy), Align2::RIGHT_CENTER, theme::eng(v as f64), FontId::proportional(12.0), th.text);
             }
             painter.text(Pos2::new(bar.max.x, bar.min.y - 10.0), Align2::RIGHT_BOTTOM, &lg.title, theme::bold(12.5), th.text);
@@ -552,7 +565,7 @@ impl App {
         let o = Pos2::new(rect.min.x + 46.0, rect.max.y - 44.0);
         for (axis, name, color) in [([1.0, 0.0, 0.0], "X aft", th.error), ([0.0, 1.0, 0.0], "Y", th.ok), ([0.0, 0.0, 1.0], "Z up", th.info)] {
             let tip = o + Vec2::new(dot(axis, right), -dot(axis, up)) * 30.0;
-            painter.line_segment([o, tip], Stroke::new(2.0, color));
+            painter.line_segment([o, tip], Stroke::new(2.0_f32, color));
             painter.text(tip + (tip - o).normalized() * 9.0, Align2::CENTER_CENTER, name, FontId::proportional(11.0), color);
         }
         painter.text(
@@ -599,5 +612,5 @@ impl App {
 }
 
 fn tool_bg(ui: &mut Ui, th: &Theme, bar: Rect) {
-    ui.painter().rect(bar.expand(3.0), Rounding::same(5.0), th.panel.gamma_multiply(0.92), Stroke::new(1.0, th.border));
+    ui.painter().rect(bar.expand(3.0), Rounding::same(5.0), th.panel.gamma_multiply(0.92), Stroke::new(1.0_f32, th.border));
 }
