@@ -44,6 +44,8 @@ Every input is labelled as published, derived or estimated. They are independent
 
 ## Documentation
 
+The guide is also online at https://bennygodwinm.github.io/FlexLoads/.
+
 | Chapter | |
 | --- | --- |
 | [User guide](docs/user-guide.md) | Installing, the workbench, building a model, running, reading results, the command line |
