@@ -5,6 +5,8 @@ members = ["crates/flexloads-core", "crates/flexloads-cli", "crates/flexloads-ap
 [workspace.package]
 version = "1.0.0"
 edition = "2021"
+license = "MIT"
+repository = "https://github.com/BennyGodwinM/FlexLoads"
 
 [profile.release]
 opt-level = 3

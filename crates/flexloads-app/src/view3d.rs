@@ -9,6 +9,8 @@ use crate::theme::{self, icon, Theme};
 use eframe::egui::{self, Align2, Color32, FontId, PointerButton, Pos2, Rect, Rounding, Sense, Shape, Stroke, Ui, Vec2};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
+mod rotor_scene;
+
 type P3 = [f32; 3];
 
 fn sub(a: P3, b: P3) -> P3 {
@@ -96,6 +98,9 @@ fn tube(quads: &mut Vec<Quad>, rings: &[(f32, f32, f32, f32)], segments: usize, 
 
 impl App {
     pub fn view3d(&mut self, ui: &mut Ui) {
+        if self.is_rotor() {
+            return self.view3d_rotor(ui);
+        }
         let th = self.th;
         let (rect, resp) = ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
         let painter = ui.painter_at(rect);

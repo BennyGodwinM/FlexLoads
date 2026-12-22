@@ -102,6 +102,16 @@ impl Contour {
             Contour::Mode => "Normal mode shape",
         }
     }
+    /// Contours that apply to rotor blades.
+    pub const ROTOR: [Contour; 5] = [Contour::None, Contour::Bending, Contour::Shear, Contour::Lift, Contour::Margin];
+    pub fn rotor_label(self) -> &'static str {
+        match self {
+            Contour::Bending => "Flap bending, peak [N m]",
+            Contour::Shear => "Peak strain [microstrain]",
+            Contour::Lift => "Mean lift [N/m]",
+            other => other.label(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -143,6 +153,7 @@ pub enum Action {
     LearnTopic(usize),
     StartTutorial(usize),
     SetStringerPitch(f64),
+    CheckUpdates,
     Exit,
 }
 
@@ -699,6 +710,12 @@ impl App {
             }
             Action::SelectCase(id) => self.current_case = Some(id),
             Action::About => self.show_about = true,
+            Action::CheckUpdates => {
+                self.update.show = true;
+                if self.update.status == crate::update::UpdateStatus::Idle && self.script.is_none() {
+                    self.update.start_check(ctx);
+                }
+            }
             Action::LearnTopic(i) => {
                 self.learn_topic = i;
                 self.tutorial = None;
@@ -1002,12 +1019,15 @@ impl App {
                             theme::ribbon_group(ui, &th, "Contour", |ui| {
                                 ui.vertical(|ui| {
                                     ui.add_space(6.0);
-                                    egui::ComboBox::from_id_salt("contour_combo").width(190.0).selected_text(self.view.contour.label()).show_ui(ui, |ui| {
-                                        for c in Contour::ALL {
-                                            ui.selectable_value(&mut self.view.contour, c, c.label());
+                                    let rotor = self.is_rotor();
+                                    let name = |c: Contour| if rotor { c.rotor_label() } else { c.label() };
+                                    egui::ComboBox::from_id_salt("contour_combo").width(190.0).selected_text(name(self.view.contour)).show_ui(ui, |ui| {
+                                        let list: &[Contour] = if rotor { &Contour::ROTOR } else { &Contour::ALL };
+                                        for &c in list {
+                                            ui.selectable_value(&mut self.view.contour, c, name(c));
                                         }
                                     });
-                                    if self.view.contour == Contour::Mode {
+                                    if self.view.contour == Contour::Mode && !rotor {
                                         ui.add(egui::Slider::new(&mut self.view.mode_index, 0..=self.project.settings.modes.saturating_sub(1)).text("mode").custom_formatter(|v, _| format!("{}", v as usize + 1)));
                                     }
                                 });
@@ -1029,7 +1049,8 @@ impl App {
                             });
                             theme::ribbon_group(ui, &th, "Quality", |ui| {
                                 b(ui, icon::CHECKLIST, "Validation\nSuite", "Run the benchmarks and see reference versus computed values", !running, Action::RunValidation);
-                                b(ui, icon::INFO, "About", "Version and method summary", true, Action::About);
+                                b(ui, icon::IMPORT, "Check for\nUpdates", "Look for a newer FlexLoads release on GitHub", true, Action::CheckUpdates);
+                                b(ui, icon::INFO, "About", "Version, license and method summary", true, Action::About);
                             });
                         }
                     }
@@ -1059,6 +1080,12 @@ impl App {
                         format!("SI units   |   S = {:.1} m2   AR = {:.1}   b = {:.1} m", w.area(), w.aspect_ratio(), w.span)
                     };
                     ui.label(RichText::new(summary).color(c.gamma_multiply(0.8)).size(12.0));
+                    if let Some(v) = self.update.available().map(str::to_string) {
+                        ui.label(RichText::new("|").color(c.gamma_multiply(0.4)));
+                        if ui.add(egui::Label::new(RichText::new(format!("Update {} available", v)).color(Color32::from_rgb(0xff, 0xc1, 0x4d)).size(12.0)).sense(Sense::click())).on_hover_text("Open Check for Updates").clicked() {
+                            self.update.show = true;
+                        }
+                    }
                     if let Some(res) = &self.results {
                         ui.label(RichText::new("|").color(c.gamma_multiply(0.4)));
                         if self.stale {
@@ -1127,6 +1154,8 @@ impl App {
                 ui.label(RichText::new("Preliminary-design fidelity. Not a substitute for certification loads, transonic CFD or detailed FE stress analysis.").color(th.warn));
                 ui.add_space(6.0);
                 ui.label(RichText::new("Solver core in Rust, no external numerical libraries. Run Learn > Validation Suite to compare it with published benchmarks.").color(th.muted).size(12.5));
+                ui.add_space(6.0);
+                ui.label(RichText::new("Released under the MIT License. Source and releases: github.com/BennyGodwinM/FlexLoads").color(th.muted).size(12.5));
             });
             self.show_about = open;
         }
@@ -1186,6 +1215,8 @@ impl eframe::App for App {
         self.center_panel(ctx);
         self.tutorial_window(ctx);
         self.dialogs(ctx);
+        self.poll_update(ctx);
+        self.update_dialog(ctx);
 
         let actions = std::mem::take(&mut self.actions);
         for a in actions {

@@ -12,6 +12,7 @@ mod learn;
 mod panels;
 mod selfcheck;
 mod theme;
+mod update;
 mod view3d;
 mod views;
 

@@ -870,6 +870,7 @@ dependencies = [
  "egui_plot",
  "flexloads-core",
  "rfd",
+ "serde_json",
 ]
 
 [[package]]

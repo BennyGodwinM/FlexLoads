@@ -9,7 +9,7 @@ use flexloads_core::envelope::Severity;
 use flexloads_core::model::*;
 use flexloads_core::solver::CaseType;
 
-mod rotor_panels;
+pub(crate) mod rotor_panels;
 
 // ---------------------------------------------------------------------------------------------
 // Small editor widgets
@@ -1023,7 +1023,7 @@ impl App {
                     row.set_selected(current == Some(c.case.id));
                     let kn = |v: f64| format!("{:.1}", v / 1000.0);
                     let type_name = match c.case.case_type {
-                        CaseType::Maneuver => "Manoeuvre",
+                        CaseType::Maneuver => "Maneuver",
                         CaseType::Gust => "Gust",
                         CaseType::Roll => "Roll",
                         CaseType::Level => "Level",

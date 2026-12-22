@@ -11,6 +11,8 @@ use flexloads_core::export::critical_case_ids;
 use flexloads_core::solver::{CaseResult, CaseType};
 use std::sync::Arc;
 
+mod rotor_views;
+
 /// Categorical series colours (readable on both themes, distinguishable with colour-vision deficiency).
 pub const SERIES: [Color32; 8] = [
     Color32::from_rgb(0x2f, 0x7e, 0xd8),
@@ -150,6 +152,20 @@ impl App {
         }
         let frame = egui::Frame::none().fill(th.window).inner_margin(egui::Margin { left: 6.0, right: 6.0, top: 4.0, bottom: 4.0 });
         egui::CentralPanel::default().frame(frame).show(ctx, |ui| {
+            let rotor = self.is_rotor();
+            let rotor_page = matches!(self.center, CenterTab::RotorPerf | CenterTab::BladeLoads | CenterTab::FanPlot | CenterTab::Airframe);
+            let shared_page = matches!(self.center, CenterTab::View3D | CenterTab::Learn);
+            if !shared_page && rotor != rotor_page {
+                self.center = CenterTab::View3D;
+            }
+            let rotor_tabs = [
+                (CenterTab::View3D, icon::VIEW3D, "3D View".to_string()),
+                (CenterTab::RotorPerf, icon::CHART, "Rotor Performance".to_string()),
+                (CenterTab::BladeLoads, icon::LAYERS, "Blade Loads".to_string()),
+                (CenterTab::FanPlot, icon::FLUTTER, "Fan Plot".to_string()),
+                (CenterTab::Airframe, icon::STRUCTURE, "Airframe".to_string()),
+                (CenterTab::Learn, icon::LEARN, "Learn".to_string()),
+            ];
             let tabs = [
                 (CenterTab::View3D, icon::VIEW3D, "3D View".to_string()),
                 (CenterTab::Vn, icon::CHART, "V-n Diagram".to_string()),
@@ -161,7 +177,11 @@ impl App {
                 (CenterTab::Learn, icon::LEARN, "Learn".to_string()),
             ];
             ui.spacing_mut().item_spacing.y = 0.0;
-            strip(ui, &th, &mut self.center, &tabs);
+            if rotor {
+                strip(ui, &th, &mut self.center, &rotor_tabs);
+            } else {
+                strip(ui, &th, &mut self.center, &tabs);
+            }
             let margin = if self.center == CenterTab::View3D { 0.0 } else { 10.0 };
             egui::Frame::none().fill(th.panel).stroke(Stroke::new(1.0, th.border)).inner_margin(egui::Margin::same(margin)).show(ui, |ui| {
                 ui.spacing_mut().item_spacing.y = 5.0;
@@ -175,6 +195,10 @@ impl App {
                     CenterTab::Margins => self.page_margins(ui),
                     CenterTab::Mission => self.page_mission(ui),
                     CenterTab::Learn => self.page_learn(ui),
+                    CenterTab::RotorPerf => self.page_rotor_perf(ui),
+                    CenterTab::BladeLoads => self.page_blade_loads(ui),
+                    CenterTab::FanPlot => self.page_fan_plot(ui),
+                    CenterTab::Airframe => self.page_airframe(ui),
                 }
             });
         });
@@ -268,7 +292,7 @@ impl App {
                 let mut mn = v.man_n.clone();
                 mv.push(v.man_v[0]);
                 mn.push(v.man_n[0]);
-                pu.line(Line::new(pts(mv, mn)).color(SERIES[0]).width(2.2).name("Manoeuvre envelope"));
+                pu.line(Line::new(pts(mv, mn)).color(SERIES[0]).width(2.2).name("Maneuver envelope"));
                 pu.line(Line::new(pts(v.gust_v.clone(), v.gust_pos_n.clone())).color(SERIES[1]).width(1.6).style(LineStyle::dashed_loose()).name("Gust lines"));
                 pu.line(Line::new(pts(v.gust_v.clone(), v.gust_neg_n.clone())).color(SERIES[1]).width(1.6).style(LineStyle::dashed_loose()));
                 pu.hline(HLine::new(1.0).color(th.muted.gamma_multiply(0.5)).width(1.0));
@@ -311,7 +335,7 @@ impl App {
                         ui.end_row();
                     };
                     row("VS1  stall, 1 g", format!("{:.1}", v.vs1));
-                    row("VA  manoeuvre", format!("{:.1}", v.va));
+                    row("VA  maneuver", format!("{:.1}", v.va));
                     row("VB  rough air", format!("{:.1}", v.vb));
                     row("VC  cruise", format!("{:.1}", v.vc));
                     row("VD  dive", format!("{:.1}", v.vd));
@@ -323,7 +347,7 @@ impl App {
                         ui.label(b);
                         ui.end_row();
                     };
-                    row("Manoeuvre", format!("{:+.2} / {:+.2}", v.n_max, v.n_min));
+                    row("Maneuver", format!("{:+.2} / {:+.2}", v.n_max, v.n_min));
                     row("Negative at VD", format!("{:+.2}", v.n_min_vd));
                     row("Gust at VB", format!("1 +/- {:.2}", v.dn_vb));
                     row("Gust at VC", format!("1 +/- {:.2}", v.dn_vc));
@@ -752,5 +776,4 @@ impl App {
     }
 }
 
-#[allow(dead_code)]
-fn unused(_: FontId) {}
+

@@ -2,6 +2,8 @@
 name = "flexloads-core"
 version.workspace = true
 edition.workspace = true
+license.workspace = true
+repository.workspace = true
 description = "Aeroelastic loads solver: static trim, flutter, divergence and flight-envelope loads"
 
 [dependencies]
