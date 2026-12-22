@@ -24,7 +24,12 @@ if (-not $env:RUSTUP_TOOLCHAIN -and (Get-Command rustup -ErrorAction SilentlyCon
 # The GNU toolchain bundles the MinGW linker tools (gcc, ld, dlltool) but does not put them on
 # PATH; the Windows API bindings used by the GUI need dlltool at build time.
 $selfContained = Join-Path (rustc --print sysroot).Trim() 'lib\rustlib\x86_64-pc-windows-gnu\bin\self-contained'
-if (Test-Path (Join-Path $selfContained 'dlltool.exe')) { $env:PATH = "$selfContained;$env:PATH" }
+if (Test-Path (Join-Path $selfContained 'dlltool.exe')) {
+    $env:PATH = "$selfContained;$env:PATH"
+    # With the bundled gcc on PATH, rustc can mistake it for a full MinGW install and then fail
+    # to find the startup objects and libraries (as on GitHub runners). Link with the bundled ones.
+    $env:CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUSTFLAGS = '-Clink-self-contained=yes'
+}
 
 # Keep the (large) build cache out of the project folder unless the caller chose a location.
 if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $env:TEMP 'flexloads-target' }
