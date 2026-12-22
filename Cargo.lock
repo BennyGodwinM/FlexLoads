@@ -893,6 +893,7 @@ name = "flexloads-setup"
 version = "1.0.0"
 dependencies = [
  "eframe",
+ "flexloads-core",
  "rfd",
 ]
 

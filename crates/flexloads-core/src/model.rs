@@ -717,7 +717,8 @@ impl Project {
 
     pub fn load(path: &std::path::Path) -> Result<Project, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("Cannot read {}: {}", path.display(), e))?;
-        let mut p: Project = serde_json::from_str(&text).map_err(|e| format!("{} is not a valid FlexLoads project: {}", path.display(), e))?;
+        // Editors on Windows often put a byte-order mark in front of the text.
+        let mut p: Project = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| format!("{} is not a valid FlexLoads project: {}", path.display(), e))?;
         if p.connectors.is_empty() {
             p.connectors = default_connectors();
         }
@@ -889,7 +890,7 @@ impl Project {
     }
 }
 
-pub const TEMPLATE_NAMES: [&str; 7] = [
+pub const TEMPLATE_NAMES: [&str; 10] = [
     "Regional transport (swept wing)",
     "Light aircraft (Part 23)",
     "HALE UAV (high aspect ratio)",
@@ -897,7 +898,13 @@ pub const TEMPLATE_NAMES: [&str; 7] = [
     "Light helicopter (hingeless rotor)",
     "Quadcopter (fixed-pitch props)",
     "Hexacopter (heavy lift)",
+    "Worked example: ATR 72-600 class turboprop",
+    "Worked example: Bo 105 class helicopter",
+    "Worked example: Matrice 600 Pro class hexacopter",
 ];
+
+/// Templates from this index on are the worked examples of `examples.rs`.
+pub const FIRST_EXAMPLE: usize = 7;
 
 pub fn template(index: usize) -> Project {
     match index {
@@ -907,6 +914,9 @@ pub fn template(index: usize) -> Project {
         4 => light_helicopter(),
         5 => quadcopter(),
         6 => hexacopter(),
+        7 => crate::examples::turboprop_transport(),
+        8 => crate::examples::hingeless_helicopter(),
+        9 => crate::examples::heavy_hexacopter(),
         _ => regional_transport(),
     }
 }

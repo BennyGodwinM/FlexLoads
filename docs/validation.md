@@ -1,6 +1,6 @@
 # Validation
 
-Every numerical building block of FlexLoads is checked against a closed-form result or a published benchmark. The same 39 checks run in three places: Analysis > Validation Suite in the workbench, `flexloads-cli selftest` on the command line, and as an automated test when the program is built. A release is not made unless all of them pass.
+Every numerical building block of FlexLoads is checked against a closed-form result or a published benchmark. The same 40 checks run in three places: Analysis > Validation Suite in the workbench, `flexloads-cli selftest` on the command line, and as an automated test when the program is built. A release is not made unless all of them pass.
 
 This chapter lists what is checked, to what accuracy, and, just as important, what is not.
 
@@ -67,6 +67,7 @@ The Goland wing is the standard flutter benchmark: a uniform, unswept cantilever
 | Hover induced power | Thrust times inflow, same quadrature | 0.3 % |
 | Hover power exceeds the ideal momentum power | Figure of merit below 1 | pass or fail |
 | Flap moment at the hinge of an articulated blade vanishes | Air, inertia and centrifugal moments balance | 0.04 % of the air-load moment |
+| Root moment of a stiff pre-coned blade spinning without air load | Integral of `m Omega^2 r beta_p (r - r0)` along the blade | -0.08 % |
 | Glauert inflow at twice the hover induced speed | Closed-form root, 0.48587 of the hover value | exact to rounding |
 | Quadcopter in hover: four times the rotor thrust equals the weight | Equilibrium after speed trim | 0.007 % |
 | Helicopter at maximum speed: rotor thrust equals the trim demand | Equilibrium after collective and cyclic trim | 0.002 % |
@@ -74,7 +75,7 @@ The Goland wing is the standard flutter benchmark: a uniform, unswept cantilever
 
 ## 8. Thrust allocation and planform
 
-These are unit tests of the build, not part of the 39.
+These are unit tests of the build, not part of the 40. They include three for the worked examples: the turboprop reproduces the published wing area, the helicopter blade reproduces the published Lock number and first flap frequency, and the hexacopter layout has the published wheelbase.
 
 | Check | Expected |
 | --- | --- |

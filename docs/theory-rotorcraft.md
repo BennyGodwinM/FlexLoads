@@ -76,6 +76,18 @@ The flap modes solve `K phi = omega^2 M phi` at the rotor speed of the case. Fou
 
 The validation suite checks the first two rotating frequencies of a uniform cantilever against the published values of Wright and others at three rotor speeds, and the hinged rigid blade against the closed form `omega / Omega = sqrt(1 + 3 e / (2 (1 - e)))` for hinge offset e.
 
+### Pre-cone
+
+Many hubs, hingeless ones above all, hold the unloaded blade tilted up out of the hub plane by a small angle `beta_p`. Flap deflection `w` is then measured from that tilted line. The centrifugal force on a blade element acts in the hub plane, so on the tilted blade it has a component across the blade axis, pulling it back toward the plane:
+
+```
+p_c(r) = - m(r) Omega^2 r beta_p        [N/m, in the flap direction]
+```
+
+This load is added to the air load when the modes are forced and when the bending moments are summed (sections 7 and 8). It is not a hub force: the blade tension carries an equal and opposite vertical component into the hub, so thrust is unchanged. In forward flight the tilt also adds `v_x beta_p cos(psi)` to the flow through the blade, exactly as blade slope does.
+
+The purpose of pre-cone is to cancel the steady flap bending at the design thrust. A blade whose lift would cone it to `beta_p` on a hinge sits on its unloaded line and carries almost no root moment. Away from that thrust, and most of all at negative load factor, the moment returns. The coning angle the program reports is `beta_p` plus the elastic coning.
+
 ## 4. The flow at the disc
 
 A load case gives the gross mass, the load factor n, the flight speed V, the altitude and the share s of the total thrust this rotor carries. Airframe drag tilts the thrust vector forward:

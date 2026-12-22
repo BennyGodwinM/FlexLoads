@@ -19,7 +19,7 @@ const REFERENCE: &str = "USER GUIDE AND THEORY";
 
 /// The quick guides live with the program; the reference chapters are the files of the
 /// project's `docs` folder, so the program, the repository and the website share one text.
-pub const TOPICS: [Topic; 12] = [
+pub const TOPICS: [Topic; 13] = [
     Topic { title: "Getting started", glyph: icon::HELP, text: include_str!("../training/01_getting_started.md"), group: QUICK },
     Topic { title: "Workbench tour", glyph: icon::LAYERS, text: include_str!("../training/02_workbench_tour.md"), group: QUICK },
     Topic { title: "Theory in brief", glyph: icon::BOOK, text: include_str!("../training/03_theory.md"), group: QUICK },
@@ -30,14 +30,16 @@ pub const TOPICS: [Topic; 12] = [
     Topic { title: "User guide", glyph: icon::HELP, text: include_str!("../../../docs/user-guide.md"), group: REFERENCE },
     Topic { title: "Theory: fixed wing", glyph: icon::WING, text: include_str!("../../../docs/theory-fixed-wing.md"), group: REFERENCE },
     Topic { title: "Theory: rotors and multirotors", glyph: icon::ROTATE, text: include_str!("../../../docs/theory-rotorcraft.md"), group: REFERENCE },
+    Topic { title: "Worked examples", glyph: icon::REPORT, text: include_str!("../../../docs/examples.md"), group: REFERENCE },
     Topic { title: "Validation", glyph: icon::CHECKLIST, text: include_str!("../../../docs/validation.md"), group: REFERENCE },
     Topic { title: "Limits of the method", glyph: icon::WARNING, text: include_str!("../../../docs/limits.md"), group: REFERENCE },
 ];
 pub const THEORY_TOPIC: usize = 2;
 pub const INTERFACES_TOPIC: usize = 5;
 pub const GUIDE_TOPIC: usize = 7;
-pub const VALIDATION_TOPIC: usize = 10;
-pub const LIMITS_TOPIC: usize = 11;
+pub const EXAMPLES_TOPIC: usize = 10;
+pub const VALIDATION_TOPIC: usize = 11;
+pub const LIMITS_TOPIC: usize = 12;
 
 pub struct TutStep {
     pub title: &'static str,

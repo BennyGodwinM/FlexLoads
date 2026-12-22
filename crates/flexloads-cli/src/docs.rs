@@ -277,7 +277,7 @@ pub fn build(src: &Path, out: &Path) -> Result<usize, String> {
         let prev = if k > 0 { link(k - 1, "&larr;", true) } else { "<span></span>".into() };
         let next = if k + 1 < pages.len() { link(k + 1, "&rarr;", false) } else { "<span></span>".into() };
         let html = format!(
-            "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"color-scheme\" content=\"dark\">\n<title>{title} - FlexLoads</title>\n<style>{style}</style>\n</head>\n<body>\n<div class=\"layout\">\n<nav>\n<a class=\"brand\" href=\"index.html\">FlexLoads</a>\n<div class=\"tag\">Aeroelastic loads workbench, version {version}</div>\n{nav}</nav>\n<main>\n{body}<footer>{prev}{next}</footer>\n</main>\n</div>\n</body>\n</html>\n",
+            "<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<meta name=\"color-scheme\" content=\"dark\">\n<title>{title} - FlexLoads</title>\n<link rel=\"icon\" type=\"image/svg+xml\" href=\"logo.svg\">\n<style>{style}</style>\n</head>\n<body>\n<div class=\"layout\">\n<nav>\n<a class=\"brand\" href=\"index.html\"><img src=\"logo.svg\" alt=\"\" width=\"30\" height=\"30\" style=\"vertical-align:middle;margin-right:10px\">FlexLoads</a>\n<div class=\"tag\">Aeroelastic loads workbench, version {version}</div>\n{nav}</nav>\n<main>\n{body}<footer>{prev}{next}</footer>\n</main>\n</div>\n</body>\n</html>\n",
             title = escape(&page.title),
             style = STYLE,
             version = flexloads_core::VERSION,
@@ -287,6 +287,18 @@ pub fn build(src: &Path, out: &Path) -> Result<usize, String> {
             next = next,
         );
         std::fs::write(out.join(format!("{}.html", names[k])), html).map_err(|e| format!("Cannot write {}.html: {}", names[k], e))?;
+    }
+    std::fs::write(out.join("logo.svg"), flexloads_core::logo::svg(256)).map_err(|e| format!("Cannot write logo.svg: {}", e))?;
+    // Pictures and the walkthrough video sit beside the chapters and are copied as they are.
+    let media = src.join("media");
+    if media.is_dir() {
+        let to = out.join("media");
+        std::fs::create_dir_all(&to).map_err(|e| format!("Cannot create {}: {}", to.display(), e))?;
+        for entry in std::fs::read_dir(&media).map_err(|e| format!("Cannot read {}: {}", media.display(), e))?.filter_map(|e| e.ok()) {
+            if entry.path().is_file() {
+                std::fs::copy(entry.path(), to.join(entry.file_name())).map_err(|e| format!("Cannot copy {}: {}", entry.path().display(), e))?;
+            }
+        }
     }
     Ok(pages.len())
 }

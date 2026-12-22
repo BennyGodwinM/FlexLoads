@@ -816,7 +816,8 @@ impl App {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_space(8.0);
                 let (r, _) = ui.allocate_exact_size(Vec2::new(26.0, 30.0), Sense::hover());
-                ui.painter().text(r.center(), Align2::CENTER_CENTER, icon::AIRPLANE, theme::icon_font(16.0), th.title_text);
+                let logo = crate::winicon::texture(ctx);
+                ui.painter().image(logo.id(), egui::Rect::from_center_size(r.center(), Vec2::splat(22.0)), egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), egui::Color32::WHITE);
                 let tabs = [
                     (RibbonTab::Home, "Home"),
                     (RibbonTab::Model, "Model"),
@@ -1155,7 +1156,12 @@ impl App {
             let mut open = true;
             egui::Window::new("About FlexLoads").open(&mut open).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER, [0.0, 0.0]).show(ctx, |ui| {
                 ui.set_width(460.0);
-                ui.label(RichText::new(format!("FlexLoads {}", flexloads_core::VERSION)).font(theme::bold(18.0)));
+                ui.horizontal(|ui| {
+                    let logo = crate::winicon::texture(ui.ctx());
+                    ui.image((logo.id(), Vec2::splat(52.0)));
+                    ui.add_space(6.0);
+                    ui.label(RichText::new(format!("FlexLoads {}", flexloads_core::VERSION)).font(theme::bold(18.0)));
+                });
                 ui.label("Aeroelastic loads workbench for preliminary design of aircraft, helicopters and multi-rotors.");
                 ui.add_space(6.0);
                 ui.label("Fixed wing: static aeroelastic trim (vortex lattice + beam), flight-envelope loads, margins, flutter (p-k), divergence and aileron reversal. Rotors: rotating-blade flap dynamics with blade-element air loads, trim, blade and arm margins, fan plot.");

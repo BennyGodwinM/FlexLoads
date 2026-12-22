@@ -18,7 +18,9 @@
 #![recursion_limit = "512"]
 
 pub mod envelope;
+pub mod examples;
 pub mod export;
+pub mod logo;
 pub mod model;
 pub mod numerics;
 pub mod rotor;

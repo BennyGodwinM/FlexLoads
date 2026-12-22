@@ -198,6 +198,18 @@ fn rotor_checks(r: &mut Vec<TestResult>) {
     let aero: f64 = resp.lift_mean.iter().zip(&hm.r_mid).map(|(l, rm)| l * hm.dr * (rm - hm.r_node[0])).sum();
     check(r, "Flap hinge moment vanishes (fraction balanced)", 1.0, 1.0 - resp.bend_max[0].abs().max(resp.bend_min[0].abs()) / aero, 0.5, "Force summation at the flap hinge");
 
+    // Pre-cone: a stiff clamped blade spinning without air load is bent toward the hub plane by
+    // the centrifugal component across its axis.
+    let beta = 2.0f64.to_radians();
+    let coned = Blade { hub: HubType::Hingeless, precone_deg: 2.0, ..hinged.clone() };
+    let cm = BladeModel::new(&coned, 24);
+    let cms = cm.modes(rot, 3).unwrap();
+    let still = Flow { rho: 1.0e-12, a: 1.0e9, vx: 0.0, vz: 0.0 };
+    let cr = respond(&coned, &cm, &cms, still, Controls { omega: rot, ..Default::default() }, 72, &mut State::default(), true);
+    let r0 = e * rad;
+    let m_ref = -6.0 * rot * rot * beta * (rad.powi(3) / 3.0 - r0 * rad * rad / 2.0 + r0.powi(3) / 6.0);
+    check(r, "Pre-coned stiff blade, no air load: root moment [N m]", m_ref, cr.bend_max[0], 0.5, "Integral of m W^2 r beta (r - r0)");
+
     let vh = (1000.0f64 / (2.0 * rho * 10.0)).sqrt();
     check(r, "Glauert inflow at V = 2 vh (ratio to hover)", 0.485868, momentum_inflow(1000.0, rho, 10.0, 2.0 * vh, 0.0) / vh, 0.01, "Momentum theory in forward flight");
 

@@ -6,7 +6,7 @@ It couples the air loads to the structure's own bending and twisting (a fluid-st
 
 ## The five-minute workflow
 
-1. **Pick a starting point.** Home > New offers seven templates: four fixed-wing aircraft, a helicopter, a quadcopter and a hexacopter. The regional transport is loaded when the program starts. A template is only a starting point: every value can be changed.
+1. **Pick a starting point.** Home > New offers seven templates (four fixed-wing aircraft, a helicopter, a quadcopter and a hexacopter) and three worked examples modelled on real vehicles. The regional transport is loaded when the program starts. A template is only a starting point: every value can be changed.
 2. **Describe the aircraft.** Click an item in the Model Browser on the left; its values appear in the Properties panel on the right. Hover any label for an explanation.
 3. **Run.** Press **F5** or Home > Run Envelope. A few hundred load cases and the flutter sweeps finish in well under a second.
 4. **Read the findings.** The Findings tab at the bottom lists what is wrong, in order of severity. Click a finding to jump to the case and the page that explains it.

@@ -12,5 +12,6 @@ name = "flexloads-setup"
 path = "src/main.rs"
 
 [dependencies]
+flexloads-core = { path = "../flexloads-core" }
 eframe = { version = "0.29", default-features = false, features = ["glow", "default_fonts"] }
 rfd = "0.15"

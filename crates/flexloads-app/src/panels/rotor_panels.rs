@@ -172,6 +172,7 @@ impl App {
         changed |= grid(ui, &th, "g_blade_plan", |g| {
             g.num("Rotor radius", &mut b.radius, 1.0, "m", 3, "Hub centre to blade tip");
             g.num("Root cut-out", &mut b.root_cutout, 100.0, "% R", 1, "Radius where the blade proper starts: the clamp of a hingeless blade or the flap hinge");
+            g.num("Pre-cone", &mut b.precone_deg, 1.0, "deg", 2, "The unloaded blade axis is tilted up out of the hub plane by this angle. Centrifugal force then relieves the steady flap bending of a hingeless blade; zero for a flat hub");
             g.int("Blades per rotor", &mut b.n_blades, 2..=8, "");
             g.num("Chord at root", &mut b.chord_root, 1000.0, "mm", 1, "");
             g.num("Chord at tip", &mut b.chord_tip, 1000.0, "mm", 1, "");

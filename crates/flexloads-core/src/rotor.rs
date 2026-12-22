@@ -91,6 +91,10 @@ pub struct Blade {
     /// Allowable alternating strain for unlimited life.
     pub strain_endurance: f64,
     pub damping: f64,
+    /// Pre-cone: the unloaded blade axis is tilted up out of the hub plane by this angle [deg].
+    /// Flap deflection is measured from that line. Centrifugal force then relieves the steady
+    /// bending of a hingeless blade.
+    pub precone_deg: f64,
 }
 
 impl Default for Blade {
@@ -124,6 +128,7 @@ impl Default for Blade {
             strain_allow: 4500e-6,
             strain_endurance: 1500e-6,
             damping: 0.01,
+            precone_deg: 0.0,
         }
     }
 }
@@ -589,6 +594,8 @@ struct Rig<'a> {
     vi0: f64,
     kx: f64,
     ky: f64,
+    /// Pre-cone angle [rad].
+    precone: f64,
 }
 
 impl Rig<'_> {
@@ -653,7 +660,7 @@ impl Rig<'_> {
             }
             let (vi, tip) = if self.axial { (self.vi_axial[e], 1.0) } else { (self.vi0 * (1.0 + self.kx * x * cp + self.ky * x * sp), self.tip[e]) };
             let ut = self.c.omega * r + self.flow.vx * sp;
-            let up = self.flow.vz + vi + wd + self.flow.vx * ws * cp;
+            let up = self.flow.vz + vi + wd + self.flow.vx * (ws + self.precone) * cp;
             if ut <= 1e-6 {
                 // Reverse-flow region: no useful section data, treated as unloaded.
                 fz[e] = 0.0;
@@ -694,7 +701,13 @@ pub fn respond(blade: &Blade, bm: &BladeModel, ms: &ModeSet, flow: Flow, c: Cont
     }
     let tip_speed = c.omega * bm.radius;
     let axial = flow.vx.abs() < 0.03 * tip_speed;
-    let mut rig = Rig { blade, bm, ms, flow, c, axial, vi_axial: Vec::new(), tip: Vec::new(), vi0: st.vi0, kx: 0.0, ky: 0.0 };
+    let precone = blade.precone_deg.to_radians();
+    let mut rig = Rig { blade, bm, ms, flow, c, axial, vi_axial: Vec::new(), tip: Vec::new(), vi0: st.vi0, kx: 0.0, ky: 0.0, precone };
+    // On a pre-coned blade the centrifugal force has a component across the blade axis,
+    // -m W^2 r beta_p per unit span, pulling the blade back toward the hub plane. It bends the
+    // blade and drives the modes, but it is not a hub force: the blade tension carries an equal
+    // and opposite vertical component into the hub, so thrust is unchanged.
+    let pc: Vec<f64> = (0..n).map(|e| -bm.mass[e] * c.omega * c.omega * bm.r_mid[e] * precone).collect();
     if axial {
         rig.bemt();
     }
@@ -731,7 +744,7 @@ pub fn respond(blade: &Blade, bm: &BladeModel, ms: &ModeSet, flow: Flow, c: Cont
             let psi = dpsi * i as f64;
             stalled += rig.loads(psi, &st.q, &st.qd, &mut fz, &mut fx, if recording { Some(&mut out.aoa_max) } else { None });
             for j in 0..nm {
-                let g: f64 = (0..n).map(|e| fz[e] * ms.mid[j][e]).sum::<f64>() * bm.dr;
+                let g: f64 = (0..n).map(|e| (fz[e] + pc[e]) * ms.mid[j][e]).sum::<f64>() * bm.dr;
                 if dynamic[j] {
                     qf[j] = g - 2.0 * blade.damping * ms.omega[j] * st.qd[j];
                     qdd[j] = qf[j] - ms.omega[j].powi(2) * st.q[j];
@@ -767,8 +780,9 @@ pub fn respond(blade: &Blade, bm: &BladeModel, ms: &ModeSet, flow: Flow, c: Cont
                 for k in (0..=n).rev() {
                     if k < n {
                         let cf = bm.mass[k] * c.omega * c.omega * bm.r_mid[k] * bm.dr;
-                        a += fz2[k];
-                        b += fz2[k] * bm.r_mid[k];
+                        let f = fz2[k] + pc[k] * bm.dr;
+                        a += f;
+                        b += f * bm.r_mid[k];
                         cc += cf;
                         d += cf * w_mid[k];
                     }
@@ -796,7 +810,7 @@ pub fn respond(blade: &Blade, bm: &BladeModel, ms: &ModeSet, flow: Flow, c: Cont
             }
             rig.loads(psi + dpsi, &qp, &qdp, &mut fz2, &mut fx2, None);
             for j in 0..nm {
-                let g: f64 = (0..n).map(|e| fz2[e] * ms.mid[j][e]).sum::<f64>() * bm.dr;
+                let g: f64 = (0..n).map(|e| (fz2[e] + pc[e]) * ms.mid[j][e]).sum::<f64>() * bm.dr;
                 if !dynamic[j] {
                     st.q[j] = g / ms.omega[j].powi(2);
                     st.qd[j] = 0.0;
@@ -1192,7 +1206,7 @@ pub fn solve_case(p: &Project, bm: &BladeModel, def: &CaseDef, id: usize) -> Res
         ct_sigma: r.thrust / (rho * blade.disc_area() * tip_speed * tip_speed) / blade.solidity(),
         figure_of_merit: f64::NAN,
         inflow: r.inflow,
-        coning_deg: (r.tip_mean / (blade.radius * (1.0 - blade.root_cutout))).atan().to_degrees(),
+        coning_deg: blade.precone_deg + (r.tip_mean / (blade.radius * (1.0 - blade.root_cutout))).atan().to_degrees(),
         tip_deflection: r.tip_max,
         cf_root: c.omega * c.omega * bm.tension1[0],
         bend_max: r.bend_max.clone(),
@@ -1634,6 +1648,7 @@ pub fn helicopter_system() -> RotorSystem {
             strain_allow: 4500e-6,
             strain_endurance: 1200e-6,
             damping: 0.01,
+            precone_deg: 0.0,
         },
         rpm: 424.0,
         rpm_max: 424.0,

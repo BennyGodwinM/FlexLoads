@@ -1,0 +1,14 @@
+# Changelog
+
+## 1.0.0
+
+First version.
+
+- Fixed-wing aeroelastic loads: flexible trim, envelope cases, margins, divergence, aileron reversal, flutter.
+- Rotor and multirotor loads: rotating flap-bending blades with pre-cone, hover and forward-flight air loads, trim, blade, hub and arm loads, fan plot.
+- Workbench with ribbon, model tree, 3D view, plots, findings, dark OLED and light themes, tutorials and the full guide.
+- Open model: planform and property tables, any rotor layout, custom criteria and user load cases.
+- Three worked examples from published data (regional turboprop, hingeless helicopter, heavy hexacopter), with a write-up and a walkthrough video.
+- Export to JSON, CSV, Nastran bulk data and HTML; connector profiles (AVIDES, ORION and ALDER formats are assumed, not verified).
+- Command-line runner, validation suite of 40 checks, guide site generator.
+- Per-user installer and uninstaller; update check against GitHub releases.

@@ -12,7 +12,7 @@ Run `FlexLoads-<version>-setup.exe`. The installer needs no administrator rights
 | --- | --- |
 | `FlexLoads.exe` | The workbench |
 | `flexloads-cli.exe` | The same solver for scripts and batch runs |
-| `examples` | Example projects for every template |
+| `examples` | Project files for every template and for the three worked examples |
 | `docs` | This guide and the theory chapters as web pages (open `docs\index.html`), with the Markdown sources in `docs\markdown` |
 | `LICENSE.txt` | The MIT license |
 | Uninstaller | Listed under Windows Settings, Installed apps |
@@ -100,7 +100,7 @@ View > Appearance switches between the light theme and the OLED dark theme, whic
 
 ## 3. The workflow
 
-1. **Start from a template.** Home > New lists them: regional transport, light aircraft, HALE UAV, Goland wing, light helicopter, quadcopter, hexacopter. A template is a starting point; nothing in it is fixed.
+1. **Start from a template.** Home > New lists them: regional transport, light aircraft, HALE UAV, Goland wing, light helicopter, quadcopter, hexacopter, followed by the three [worked examples](examples.md) built from published data on real vehicles. A template is a starting point; nothing in it is fixed.
 2. **Edit the model.** Select an item in the Model Browser and change its values in Properties. Hover a label for its meaning and unit. Numbers can be typed or dragged.
 3. **Check the model.** Model > Check Model reports anything that cannot be analysed.
 4. **Run.** F5. A fixed-wing envelope of several hundred cases with flutter sweeps takes under a second; a rotor envelope about a second.
@@ -134,7 +134,7 @@ View > Appearance switches between the light theme and the OLED dark theme, whic
 | Browser item | What you define |
 | --- | --- |
 | Rotor system | Control type (fixed pitch with speed control, or collective and cyclic at constant speed), nominal and maximum speed, hub type, discretisation, how the airframe is drawn |
-| Blade geometry | Radius, root cut-out, number of blades, chords, twist or geometric pitch, section aerodynamics |
+| Blade geometry | Radius, root cut-out, pre-cone, number of blades, chords, twist or geometric pitch, section aerodynamics |
 | Blade structure | Solid section of one material, or mass, EI and EA given directly; allowable and endurance strain; damping |
 | Rotor layout | Position and spin direction of every rotor; quick layouts for the common arrangements |
 | Arms | Whether the rotors sit on arms, and the tube, material and motor mass |
