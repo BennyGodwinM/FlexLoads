@@ -28,5 +28,6 @@ pub mod rotor_cases;
 pub mod solver;
 pub mod stability;
 pub mod validation;
+pub mod winres;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

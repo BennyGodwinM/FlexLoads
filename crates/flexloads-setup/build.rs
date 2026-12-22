@@ -49,5 +49,9 @@ fn main() {
     if env::var("TARGET").unwrap_or_default().ends_with("windows-gnu") {
         fs::write(out.join("libshlwapi.a"), b"!<arch>\n").expect("write libshlwapi.a");
         println!("cargo:rustc-link-search=native={}", out.display());
+        // The logo as the program's file icon.
+        let icon = out.join("icon.o");
+        fs::write(&icon, flexloads_core::winres::icon_object()).expect("write icon.o");
+        println!("cargo:rustc-link-arg-bins={}", icon.display());
     }
 }
