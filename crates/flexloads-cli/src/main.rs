@@ -7,12 +7,15 @@ use flexloads_core::{export, validation};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+mod docs;
+
 fn usage() {
     println!("FlexLoads {} command line", flexloads_core::VERSION);
     println!("  flexloads-cli selftest                      run the validation suite");
     println!("  flexloads-cli examples <folder>             write the example projects");
     println!("  flexloads-cli run <project> --out <folder>  run the full envelope and export");
     println!("        [--format json|csv|nastran|all] [--connector <name>] [--report] [--no-stability] [--us-units]");
+    println!("  flexloads-cli docs <chapters> <site>        turn the Markdown guide into an HTML site");
 }
 
 fn main() {
@@ -50,6 +53,13 @@ fn run(args: &[String]) -> Result<i32, String> {
             Ok(0)
         }
         Some("run") => run_project(&args[1..]),
+        Some("docs") => {
+            let src = PathBuf::from(args.get(1).map(|s| s.as_str()).unwrap_or("docs"));
+            let out = PathBuf::from(args.get(2).map(|s| s.as_str()).unwrap_or("site"));
+            let n = docs::build(&src, &out)?;
+            println!("wrote {} pages to {}", n, out.display());
+            Ok(0)
+        }
         Some(other) => {
             usage();
             Err(format!("unknown command '{}'", other))

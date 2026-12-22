@@ -10,23 +10,34 @@ pub struct Topic {
     pub title: &'static str,
     pub glyph: &'static str,
     pub text: &'static str,
+    /// Heading the topic is listed under.
+    pub group: &'static str,
 }
 
-pub const TOPICS: [Topic; 9] = [
-    Topic { title: "Getting started", glyph: icon::HELP, text: include_str!("../training/01_getting_started.md") },
-    Topic { title: "Workbench tour", glyph: icon::LAYERS, text: include_str!("../training/02_workbench_tour.md") },
-    Topic { title: "Theory in brief", glyph: icon::BOOK, text: include_str!("../training/03_theory.md") },
-    Topic { title: "How load cases are built", glyph: icon::CRITERIA, text: include_str!("../training/04_load_cases.md") },
-    Topic { title: "Reading the results", glyph: icon::CHART, text: include_str!("../training/05_reading_results.md") },
-    Topic { title: "Interfaces to other tools", glyph: icon::CONNECT, text: include_str!("../training/06_interfaces.md") },
-    Topic { title: "Validation", glyph: icon::CHECKLIST, text: include_str!("../training/07_validation.md") },
-    Topic { title: "Limits of the method", glyph: icon::WARNING, text: include_str!("../training/08_limits.md") },
-    Topic { title: "Glossary", glyph: icon::SEARCH, text: include_str!("../training/09_glossary.md") },
+const QUICK: &str = "QUICK GUIDES";
+const REFERENCE: &str = "USER GUIDE AND THEORY";
+
+/// The quick guides live with the program; the reference chapters are the files of the
+/// project's `docs` folder, so the program, the repository and the website share one text.
+pub const TOPICS: [Topic; 12] = [
+    Topic { title: "Getting started", glyph: icon::HELP, text: include_str!("../training/01_getting_started.md"), group: QUICK },
+    Topic { title: "Workbench tour", glyph: icon::LAYERS, text: include_str!("../training/02_workbench_tour.md"), group: QUICK },
+    Topic { title: "Theory in brief", glyph: icon::BOOK, text: include_str!("../training/03_theory.md"), group: QUICK },
+    Topic { title: "How load cases are built", glyph: icon::CRITERIA, text: include_str!("../training/04_load_cases.md"), group: QUICK },
+    Topic { title: "Reading the results", glyph: icon::CHART, text: include_str!("../training/05_reading_results.md"), group: QUICK },
+    Topic { title: "Interfaces to other tools", glyph: icon::CONNECT, text: include_str!("../training/06_interfaces.md"), group: QUICK },
+    Topic { title: "Glossary", glyph: icon::SEARCH, text: include_str!("../training/09_glossary.md"), group: QUICK },
+    Topic { title: "User guide", glyph: icon::HELP, text: include_str!("../../../docs/user-guide.md"), group: REFERENCE },
+    Topic { title: "Theory: fixed wing", glyph: icon::WING, text: include_str!("../../../docs/theory-fixed-wing.md"), group: REFERENCE },
+    Topic { title: "Theory: rotors and multirotors", glyph: icon::ROTATE, text: include_str!("../../../docs/theory-rotorcraft.md"), group: REFERENCE },
+    Topic { title: "Validation", glyph: icon::CHECKLIST, text: include_str!("../../../docs/validation.md"), group: REFERENCE },
+    Topic { title: "Limits of the method", glyph: icon::WARNING, text: include_str!("../../../docs/limits.md"), group: REFERENCE },
 ];
 pub const THEORY_TOPIC: usize = 2;
 pub const INTERFACES_TOPIC: usize = 5;
-pub const VALIDATION_TOPIC: usize = 6;
-pub const LIMITS_TOPIC: usize = 7;
+pub const GUIDE_TOPIC: usize = 7;
+pub const VALIDATION_TOPIC: usize = 10;
+pub const LIMITS_TOPIC: usize = 11;
 
 pub struct TutStep {
     pub title: &'static str,
@@ -54,7 +65,7 @@ fn strength_ok(a: &App) -> bool {
     fresh(a) && a.results.as_ref().map(|r| !r.issues.iter().any(|i| i.category == "Strength" && i.severity == Severity::Error)).unwrap_or(false)
 }
 
-pub static TUTORIALS: [Tutorial; 4] = [
+pub static TUTORIALS: [Tutorial; 5] = [
     Tutorial {
         short: "First\nRun",
         title: "Your first envelope run",
@@ -234,6 +245,63 @@ pub static TUTORIALS: [Tutorial; 4] = [
             },
         ],
     },
+    Tutorial {
+        short: "Rotor\nRun",
+        title: "Loads of a multirotor",
+        intro: "Run the envelope of a quadcopter, read the blade loads, check resonance and change the layout.",
+        minutes: 6,
+        steps: &[
+            TutStep {
+                title: "Load the quadcopter",
+                body: "Home > New > Quadcopter is a 3.4 kg vehicle with four fixed-pitch two-blade propellers on carbon tube arms. The ribbon and the Model Browser now show rotor items: the same workbench, a different solver.",
+                button: "Load it",
+                actions: |_| vec![Action::NewFromTemplate(5), Action::Show(CenterTab::View3D), Action::View(ViewPreset::Iso)],
+                done: Some(|a| a.is_rotor() && a.project.rotor.rotors.len() == 4),
+            },
+            TutStep {
+                title: "Look at the layout",
+                body: "Rotor layout lists every rotor with its position and spin direction. The quick layouts only fill in positions: any number of rotors can be placed anywhere, and the thrust each one carries follows from the positions and the centre of gravity of the mass case.",
+                button: "Show the layout",
+                actions: |_| vec![Action::Select(Node::Layout), Action::View(ViewPreset::Top)],
+                done: Some(|a| a.node == Node::Layout),
+            },
+            TutStep {
+                title: "Run the envelope",
+                body: "Press F5. For every mass case and altitude FlexLoads trims the rotor speed in hover, forward flight, manoeuvres and gusts, marches the elastic blade around the azimuth until its motion repeats, and recovers the bending along the blade.",
+                button: "Run (F5)",
+                actions: |_| vec![Action::Run],
+                done: Some(fresh),
+            },
+            TutStep {
+                title: "Read the findings",
+                body: "Blade strength, vibratory strain, resonance, arm strength and hover performance are each summarised. A case marked rotor-limited asked for more thrust than the rotor has: it is solved at the highest thrust the rotor reaches, and the load factor it reached is shown.",
+                button: "Show findings",
+                actions: |_| vec![Action::ShowBottom(BottomTab::Findings), Action::WorstCase],
+                done: Some(|a| a.bottom == BottomTab::Findings && a.results.is_some()),
+            },
+            TutStep {
+                title: "Blade loads",
+                body: "The Blade Loads page shows the bending envelope along the blade and, for the selected case, how the root moment varies around the azimuth. A steady moment sets the static margin; the swing between maximum and minimum sets the fatigue strain.",
+                button: "Open Blade Loads",
+                actions: |_| vec![Action::Show(CenterTab::BladeLoads)],
+                done: Some(|a| a.center == CenterTab::BladeLoads),
+            },
+            TutStep {
+                title: "Check resonance",
+                body: "The fan plot draws the blade frequencies against rotor speed, with one ray per rotor harmonic. Where a curve crosses a ray, that harmonic drives the blade at resonance. A fixed-pitch rotor sweeps a wide speed range, so look for crossings near the hover speed.",
+                button: "Open the fan plot",
+                actions: |_| vec![Action::Show(CenterTab::FanPlot)],
+                done: Some(|a| a.center == CenterTab::FanPlot),
+            },
+            TutStep {
+                title: "Arms and hub loads",
+                body: "The Airframe page lists the hub loads of every case and checks the arm tube for stress and for its bending frequency against the rotor's 1/rev and blade-passing ranges. The highlighted rotor is the one the selected case solves.",
+                button: "Open Airframe",
+                actions: |_| vec![Action::Show(CenterTab::Airframe), Action::Select(Node::Arms)],
+                done: Some(|a| a.center == CenterTab::Airframe),
+            },
+        ],
+    },
 ];
 
 // ---------------------------------------------------------------------------------------------
@@ -263,6 +331,18 @@ fn inline(th: &Theme, text: &str, size: f32, color: Color32) -> LayoutJob {
             flush(&mut buf, is_bold, is_code, &mut job);
             is_bold = !is_bold;
             i += 1;
+        } else if !is_code && chars[i] == '[' {
+            // [text](target): the page is compiled in, so only the text is shown.
+            let close = (i + 1..chars.len()).find(|&k| chars[k] == ']');
+            let end = close.filter(|&k| chars.get(k + 1) == Some(&'(')).and_then(|k| (k + 2..chars.len()).find(|&m| chars[m] == ')'));
+            if let (Some(k), Some(m)) = (close, end) {
+                flush(&mut buf, is_bold, is_code, &mut job);
+                let text: String = chars[i + 1..k].iter().collect();
+                job.append(&text, 0.0, TextFormat { color: th.accent, ..normal.clone() });
+                i = m;
+            } else {
+                buf.push('[');
+            }
         } else {
             buf.push(chars[i]);
         }
@@ -419,8 +499,15 @@ impl App {
             ui.allocate_ui_with_layout(Vec2::new(250.0, avail.y), egui::Layout::top_down(egui::Align::LEFT), |ui| {
                 egui::ScrollArea::vertical().id_salt("learn_nav").auto_shrink([false, false]).show(ui, |ui| {
                     ui.spacing_mut().item_spacing.y = 2.0;
-                    ui.label(RichText::new("GUIDES").color(th.muted).size(11.5));
+                    let mut group = "";
                     for (i, t) in TOPICS.iter().enumerate() {
+                        if t.group != group {
+                            if !group.is_empty() {
+                                ui.add_space(12.0);
+                            }
+                            group = t.group;
+                            ui.label(RichText::new(group).color(th.muted).size(11.5));
+                        }
                         if nav_row(ui, &th, t.glyph, t.title, "", self.learn_topic == i) {
                             self.learn_topic = i;
                         }
@@ -440,10 +527,15 @@ impl App {
             ui.separator();
             egui::ScrollArea::vertical().id_salt("learn_body").auto_shrink([false, false]).show(ui, |ui| {
                 ui.add_space(4.0);
-                ui.horizontal_top(|ui| {
-                    ui.add_space(14.0);
+                // A fixed text column: wrapping needs a definite width, and long lines read
+                // badly beyond about 840 points.
+                let column = (ui.available_width() - 36.0).clamp(240.0, 840.0);
+                egui::Frame::none().inner_margin(egui::Margin { left: 14.0, right: 14.0, top: 0.0, bottom: 0.0 }).show(ui, |ui| {
+                    // The page sits in a left-to-right row, so the column needs its own
+                    // top-down layout.
                     ui.vertical(|ui| {
-                        ui.set_max_width(840.0);
+                        ui.set_width(column);
+                        ui.set_max_width(column);
                         let topic = &TOPICS[self.learn_topic.min(TOPICS.len() - 1)];
                         markdown(ui, &th, topic.text, topic.title);
                         if self.learn_topic == VALIDATION_TOPIC {

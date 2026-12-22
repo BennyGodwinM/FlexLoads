@@ -54,3 +54,22 @@ A single station must carry bending and torque at the same time. The bending-tor
 | Large deflection | Raise bending stiffness; treat linear results with caution |
 
 Change the value in the Properties panel and press F5. A run takes less than a second, so iterating is cheap.
+
+## Rotorcraft results
+
+| Page | Read it for |
+| --- | --- |
+| Rotor Performance | Whether the rotor is sized for the vehicle: thrust, power and figure of merit against thrust and speed |
+| Blade Loads | The bending envelope along the blade, strain and margin, and the root moment around the azimuth |
+| Fan Plot | Blade frequencies against rotor speed; a crossing with a harmonic ray is a resonance |
+| Airframe | Hub loads of every case, the rotor each case loads, arm stress, margin and frequency |
+
+| Finding | Typical remedies |
+| --- | --- |
+| Low blade margin | Thicker or stiffer root section, lower load factor, more blades to share the thrust |
+| Vibratory strain above the endurance limit | Stiffen the root, reduce the maximum speed, move a blade frequency away from a harmonic |
+| Blade resonance at the operating speed | Change stiffness or mass distribution, or the operating speed |
+| Rotor-limited cases | More blade area, speed or diameter; or accept that the load factor cannot be reached |
+| Disc stalled | Lower the blade loading: more chord, more blades or more speed |
+| Low arm margin | Larger tube diameter or wall, shorter arm |
+| Arm resonance | Stiffer tube or lighter motor, to move the arm frequency out of the 1/rev and blade-passing ranges |

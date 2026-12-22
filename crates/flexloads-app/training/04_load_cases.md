@@ -44,3 +44,22 @@ A case whose peak section lift coefficient exceeds the section maximum cannot be
 ## The envelope
 
 After all cases are solved, the program records at every spanwise station the largest and smallest shear, bending and torque and the case that produced each. Those governing cases are the ones written to NASTRAN decks.
+
+## Your own cases and switches
+
+Each generated family (manoeuvre, gust, roll, mission) can be switched off under Design criteria. **User load cases** adds flight points of your own: mass case, altitude, speed, load factor, and optionally a gust and an aileron angle. They are analysed exactly as entered, next to the generated cases or instead of them.
+
+## Rotorcraft cases
+
+For every enabled mass case, altitude and group of equally loaded rotors:
+
+| Group | Cases |
+| --- | --- |
+| Hover | 1 g, maximum and minimum load factor |
+| Forward flight | Half and full maximum speed at 1 g; manoeuvres at maximum speed; the never-exceed speed when its factor is above 1 |
+| Gust | Vertical gust up and down in hover and at maximum speed, with the controls frozen |
+| Control | Trim thrust plus the control demand, for vehicles with more than one rotor |
+| Overspeed | Hover at the overspeed factor (collective control), or a run at maximum drive speed (fixed pitch) |
+| Rotor out | The largest share a surviving rotor carries, when switched on and a failure can be balanced |
+
+How much each rotor carries follows from the rotor positions and the centre of gravity of the mass case. A demand beyond what the rotor can deliver is solved at the highest thrust it reaches and marked **rotor-limited**.

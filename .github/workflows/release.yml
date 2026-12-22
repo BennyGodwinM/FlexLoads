@@ -1,0 +1,39 @@
+﻿# Builds the installer when a version tag (v1.2.3) is pushed and attaches it to a DRAFT release.
+# Nothing becomes visible to anyone until you open the draft on GitHub and publish it.
+#
+# The in-app update check reads the latest published release and looks for an attached file
+# whose name contains "setup" and ends in ".exe", which is what this workflow uploads. The check
+# signs in to nothing, so it only sees releases of a public repository.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install the Rust GNU toolchain
+        run: rustup toolchain install stable-x86_64-pc-windows-gnu --profile minimal --no-self-update
+      - name: Check that the tag matches the version in Cargo.toml
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path Cargo.toml -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          if ("v$version" -ne $env:GITHUB_REF_NAME) { throw "Tag $env:GITHUB_REF_NAME does not match version $version" }
+      - name: Test
+        run: cargo +stable-x86_64-pc-windows-gnu test --release --locked -p flexloads-core -p flexloads-cli
+      - name: Build, validate and package
+        shell: pwsh
+        run: ./build.ps1 -Installer
+      - name: Create the draft release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $setup = Get-ChildItem dist -Filter '*-setup.exe' | Select-Object -First 1
+          gh release create $env:GITHUB_REF_NAME $setup.FullName --draft --title "FlexLoads $env:GITHUB_REF_NAME" --generate-notes

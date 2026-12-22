@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/flexloads-core", "crates/flexloads-cli", "crates/flexloads-app"]
+members = ["crates/flexloads-core", "crates/flexloads-cli", "crates/flexloads-app", "crates/flexloads-setup"]
 
 [workspace.package]
 version = "1.0.0"

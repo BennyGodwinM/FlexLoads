@@ -1047,7 +1047,8 @@ impl App {
                         RibbonTab::Learn => {
                             theme::ribbon_group(ui, &th, "Guides", |ui| {
                                 b(ui, icon::HELP, "Getting\nStarted", "What FlexLoads does and the five-minute workflow (F1)", true, Action::LearnTopic(0));
-                                b(ui, icon::BOOK, "Theory", "The aeroelastic model, written for engineers new to loads", true, Action::LearnTopic(crate::learn::THEORY_TOPIC));
+                                b(ui, icon::REPORT, "User\nGuide", "The full user guide, followed by the theory chapters with every equation", true, Action::LearnTopic(crate::learn::GUIDE_TOPIC));
+                                b(ui, icon::BOOK, "Theory", "The aeroelastic model in brief, written for engineers new to loads", true, Action::LearnTopic(crate::learn::THEORY_TOPIC));
                                 b(ui, icon::INFO, "Limits", "What the model does not cover", true, Action::LearnTopic(crate::learn::LIMITS_TOPIC));
                             });
                             theme::ribbon_group(ui, &th, "Guided tutorials", |ui| {

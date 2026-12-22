@@ -1,0 +1,40 @@
+﻿# Publishes the user guide (the docs folder) as a GitHub Pages site.
+#
+# It runs only when started by hand (Actions > Publish the guide > Run workflow), and only works
+# once Pages is switched on for the repository with "GitHub Actions" as its source
+# (Settings > Pages). A Pages site is public on the web even when the repository is private.
+name: Publish the guide
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the command-line tool
+        run: cargo build --release --locked -p flexloads-cli
+      - name: Turn the Markdown chapters into the site
+        run: target/release/flexloads-cli docs docs _site
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

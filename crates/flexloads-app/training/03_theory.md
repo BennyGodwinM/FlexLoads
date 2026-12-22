@@ -63,3 +63,19 @@ A negative margin means the structure does not carry ultimate load.
 Flutter is a self-excited oscillation in which two modes (typically bending and torsion) exchange energy with the airflow. FlexLoads computes the wing's normal modes, adds unsteady strip aerodynamics based on the Theodorsen function, and solves for each mode's frequency and damping as speed increases (the p-k method). The speed at which damping crosses zero is the flutter speed.
 
 Regulations require flutter, divergence and reversal to lie above 1.15 times the dive speed VD. The Stability page shows all three against that line.
+
+## Rotors in brief
+
+A rotorcraft project analyses one blade as an elastic beam that rotates. Centrifugal force pulls the blade taut and stiffens it, which is why a blade that droops at rest flies almost straight.
+
+- **Air loads** come from blade-element theory: each section sees the rotation speed, the flight speed and the air drawn down through the disc, and produces lift and drag accordingly.
+- **Induced flow** follows momentum theory: an annulus-by-annulus balance in hover, and Glauert's formula with a fore-aft gradient in forward flight.
+- **In forward flight** the advancing blade meets faster air than the retreating one, so the loading changes around the azimuth. The blade is marched around the disc until its motion repeats, and the bending moments of that last revolution are kept.
+- **Trim** sets the thrust: by rotor speed for a fixed-pitch propeller, or by collective pitch with cyclic pitch levelling the disc for a helicopter rotor.
+- **Thrust is shared** between the rotors so that it balances about the centre of gravity, whatever the layout.
+
+Margins compare strain with an allowable at ultimate load; the swing of strain around the azimuth is checked against an endurance limit; blade and arm frequencies are checked against the rotor's harmonics.
+
+## The full theory
+
+This page is an overview. Every equation, with its assumptions and range of validity, is in **Theory: fixed wing** and **Theory: rotors and multirotors** further down the list on the left.
