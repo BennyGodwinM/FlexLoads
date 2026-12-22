@@ -278,6 +278,7 @@ fn style(ctx: &egui::Context) {
         s.spacing.interact_size.y = 26.0;
         s.spacing.icon_width = 18.0;
         s.spacing.icon_width_inner = 10.0;
+        s.spacing.icon_spacing = 12.0;
         s.interaction.selectable_labels = false;
         s.text_styles.insert(egui::TextStyle::Body, FontId::proportional(14.0));
         s.text_styles.insert(egui::TextStyle::Button, FontId::proportional(14.0));
