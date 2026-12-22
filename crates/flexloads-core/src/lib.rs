@@ -31,3 +31,9 @@ pub mod validation;
 pub mod winres;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// What to tell the user when a window could not be opened and the error is about OpenGL. Shared
+/// by the workbench and the installer, which draw their windows the same way.
+pub fn opengl_advice(error: &str) -> Option<&'static str> {
+    error.to_ascii_lowercase().contains("opengl").then_some("FlexLoads needs a graphics driver with OpenGL 2.0 or newer. A missing one is common on virtual machines and in remote desktop sessions. Update the graphics driver and try again.")
+}

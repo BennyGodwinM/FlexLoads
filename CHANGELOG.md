@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Without OpenGL 2.0 the workbench now explains the problem instead of closing silently.
+- Without OpenGL 2.0 the workbench and the installer now explain the problem instead of closing silently.
 - The installer's folder picker now opens over the setup window.
 - Installers downloaded by earlier updates are removed from the temporary folder at start-up.
 

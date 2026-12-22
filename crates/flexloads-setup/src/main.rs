@@ -160,12 +160,7 @@ fn main() {
             }
         }
     }
-    let code = if args.silent {
-        run_silent(&args)
-    } else {
-        run_window(&args);
-        0
-    };
+    let code = if args.silent { run_silent(&args) } else { run_window(&args) };
     if args.cleanup {
         install::delete_self_later();
     }
@@ -442,7 +437,15 @@ fn open(path: PathBuf) {
     let _ = c.spawn();
 }
 
-fn run_window(args: &Args) {
+/// What to tell the user when the wizard's window could not be opened.
+fn window_error_message(error: &str, uninstalling: bool) -> String {
+    let advice = flexloads_core::opengl_advice(error).map(|a| format!("{}\n\n", a)).unwrap_or_default();
+    let instead = if uninstalling { format!("To remove FlexLoads without a window, run {} /uninstall /S", install::UNINSTALLER) } else { format!("To install without a window, run FlexLoads-{}-setup.exe /S", VERSION) };
+    format!("The setup window could not be opened.\n\n{}{}\n\nOriginal error: {}", advice, instead, error)
+}
+
+/// Runs the wizard and returns the process exit code.
+fn run_window(args: &Args) -> i32 {
     let icon = winicon::window_icon();
     let viewport = egui::ViewportBuilder::default()
         .with_title(format!("{} {} Setup", APP, VERSION))
@@ -493,9 +496,32 @@ fn run_window(args: &Args) {
             }))
         }),
     );
-    if let Err(e) = result {
-        // No window could be opened (no usable graphics driver): say so in the log.
-        let _ = std::fs::write(log_path(), format!("The setup window could not be opened: {}\nRun the installer with /S to install without a window.\n", e));
+    let Err(e) = result else {
+        return 0;
+    };
+    // No window could be opened (no usable graphics driver): say so in the log and, when someone
+    // is there to read it, on screen.
+    let _ = std::fs::write(log_path(), format!("The setup window could not be opened: {}\nRun the installer with /S to install without a window.\n", e));
+    if args.shots.is_none() {
+        rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("FlexLoads Setup").set_description(window_error_message(&format!("{:?}", e), args.uninstall)).show();
+    }
+    1
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn window_errors_are_explained() {
+        let error = r#"OpenGL(PainterError("egui_glow requires opengl 2.0+. "))"#;
+        let message = window_error_message(error, false);
+        for part in ["setup window could not be opened", "OpenGL 2.0 or newer", "-setup.exe /S", error] {
+            assert!(message.contains(part), "missing: {}", part);
+        }
+        let other = window_error_message("AppCreation(\"out of memory\")", false);
+        assert!(other.contains("-setup.exe /S") && !other.contains("OpenGL 2.0"));
+        assert!(window_error_message(error, true).contains("uninstall.exe /uninstall /S"));
     }
 }
 

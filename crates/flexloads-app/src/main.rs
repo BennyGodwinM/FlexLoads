@@ -26,12 +26,12 @@ use std::sync::Arc;
 
 /// What to tell the user when the window could not be opened.
 fn startup_error_message(error: &str) -> String {
+    let advice = flexloads_core::opengl_advice(error).map(|a| format!("{}\n\n", a)).unwrap_or_default();
     format!(
         "FlexLoads could not open its window.\n\n\
-         FlexLoads needs a graphics driver with OpenGL 2.0 or newer. A missing one is common on virtual machines and in remote desktop sessions. Update the graphics driver and try again.\n\n\
-         The command-line program, flexloads-cli, works without graphics.\n\n\
+         {}The command-line program, flexloads-cli, works without graphics.\n\n\
          Original error: {}",
-        error
+        advice, error
     )
 }
 
@@ -136,6 +136,8 @@ mod tests {
     fn other_startup_errors_keep_their_text() {
         let message = startup_error_message("AppCreation(\"out of memory\")");
         assert!(message.starts_with("FlexLoads could not open its window."));
+        assert!(message.contains("flexloads-cli, works without graphics"));
         assert!(message.ends_with("Original error: AppCreation(\"out of memory\")"));
+        assert!(!message.to_ascii_lowercase().contains("opengl") && !message.contains("graphics driver"));
     }
 }
