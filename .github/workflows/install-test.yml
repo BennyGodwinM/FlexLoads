@@ -1,0 +1,119 @@
+# Installs the RELEASED installer on a fresh Windows runner, checks what it put on the machine,
+# runs the validation suite of the installed program and uninstalls it again. Run by hand.
+name: Install test
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to test (empty = latest release)
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Download the installer and check its SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          $path = if ($env:TAG) { "tags/$env:TAG" } else { 'latest' }
+          $json = gh api "repos/$env:GITHUB_REPOSITORY/releases/$path"
+          if ($LASTEXITCODE -ne 0) { throw 'Could not read the release' }
+          $release = $json | ConvertFrom-Json
+          $asset = @($release.assets | Where-Object name -like '*-setup.exe')
+          if ($asset.Count -ne 1) { throw "Expected one setup asset in $($release.tag_name), found $($asset.Count)" }
+          $dir = Join-Path $env:RUNNER_TEMP 'download'
+          gh release download $release.tag_name --repo $env:GITHUB_REPOSITORY --pattern $asset[0].name --dir $dir
+          if ($LASTEXITCODE -ne 0) { throw 'Download failed' }
+          $setup = Join-Path $dir $asset[0].name
+          $actual = 'sha256:' + (Get-FileHash $setup -Algorithm SHA256).Hash.ToLower()
+          Write-Host "Release $($release.tag_name), $($asset[0].name)"
+          Write-Host "published $($asset[0].digest)"
+          Write-Host "computed  $actual"
+          if ($actual -ne $asset[0].digest) { throw 'SHA-256 mismatch' }
+          Write-Host 'SHA-256 match'
+          "SETUP=$setup" >> $env:GITHUB_ENV
+
+      - name: Install silently and check the installation
+        timeout-minutes: 5
+        run: |
+          $p = Start-Process $env:SETUP -ArgumentList '/S' -Wait -PassThru
+          Write-Host "Installer exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw 'The installer failed' }
+          Get-Content "$env:TEMP\FlexLoads-setup.log"
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\FlexLoads'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'FlexLoads.lnk'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FlexLoads'
+          foreach ($item in $dir, "$dir\FlexLoads.exe", "$dir\flexloads-cli.exe", "$dir\uninstall.exe", $key, $link) {
+            if (-not (Test-Path $item)) { throw "Missing: $item" }
+            Write-Host "Present: $item"
+          }
+          $entry = Get-ItemProperty $key
+          Write-Host "Installed apps entry: $($entry.DisplayName) $($entry.DisplayVersion) in $($entry.InstallLocation)"
+
+      - name: Run the validation suite of the installed program
+        timeout-minutes: 10
+        run: |
+          $out = & "$env:LOCALAPPDATA\Programs\FlexLoads\flexloads-cli.exe" selftest
+          $code = $LASTEXITCODE
+          $out | Write-Host
+          $summary = $out | Select-String '^(\d+) of (\d+) checks passed\.' | Select-Object -Last 1
+          if (-not $summary) { throw "No summary line (exit code $code)" }
+          Write-Host "Self-test summary (exit code $code): $($summary.Line)"
+          $g = $summary.Matches[0].Groups
+          if ($code -ne 0 -or $g[1].Value -ne $g[2].Value -or [int]$g[2].Value -eq 0) { throw 'The validation suite did not pass' }
+
+      - name: UI self-check (informational, the runner has no GPU)
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          $shots = Join-Path $env:RUNNER_TEMP 'selfcheck'
+          New-Item -ItemType Directory -Force $shots | Out-Null
+          $errors = Join-Path $env:RUNNER_TEMP 'selfcheck-stderr.txt'
+          $p = Start-Process "$env:LOCALAPPDATA\Programs\FlexLoads\FlexLoads.exe" -ArgumentList '--selfcheck', "`"$shots`"" -PassThru -RedirectStandardError $errors
+          $null = $p.Handle # keeps the exit code readable
+          if (-not $p.WaitForExit(180000)) {
+            $p.Kill($true)
+            Write-Host "Selfcheck outcome: timed out after 3 minutes, screenshots=$(@(Get-ChildItem $shots -Filter *.png).Count)"
+            exit 1
+          }
+          Get-Content $errors -ErrorAction SilentlyContinue | Write-Host
+          $result = Get-Content "$shots\selfcheck.txt" -ErrorAction SilentlyContinue
+          Write-Host "Selfcheck outcome: exit code $($p.ExitCode), screenshots=$(@(Get-ChildItem $shots -Filter *.png).Count), report: $result"
+          if ($p.ExitCode -ne 0 -or $result -notmatch 'errors=0$') { exit 1 }
+
+      - name: Uninstall silently and check that it is gone
+        timeout-minutes: 5
+        run: |
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\FlexLoads'
+          $link = Join-Path ([Environment]::GetFolderPath('Programs')) 'FlexLoads.lnk'
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\FlexLoads'
+          # The uninstaller continues in a copy in %TEMP%, so wait for the result as well.
+          $p = Start-Process "$dir\uninstall.exe" -ArgumentList '/uninstall', '/S' -Wait -PassThru
+          Write-Host "Uninstaller exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw 'The uninstaller failed' }
+          $until = (Get-Date).AddSeconds(60)
+          while (((Test-Path $dir) -or (Test-Path $key)) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
+          Get-Content "$env:TEMP\FlexLoads-setup.log"
+          foreach ($item in $dir, $key, $link) {
+            if (Test-Path $item) {
+              if ($item -eq $dir) { Get-ChildItem $dir -Recurse | ForEach-Object { Write-Host "Left over: $($_.FullName)" } }
+              throw "Still present: $item"
+            }
+            Write-Host "Removed: $item"
+          }
+
+      - name: Print the installer log
+        if: failure()
+        run: |
+          $log = "$env:TEMP\FlexLoads-setup.log"
+          if (Test-Path $log) { Get-Content $log } else { Write-Host 'No installer log was written.' }
