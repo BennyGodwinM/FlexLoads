@@ -91,6 +91,103 @@ jobs:
           Write-Host "Selfcheck outcome: exit code $($p.ExitCode), screenshots=$(@(Get-ChildItem $shots -Filter *.png).Count), report: $result"
           if ($p.ExitCode -ne 0 -or $result -notmatch 'errors=0$') { exit 1 }
 
+      # Both programs are started as a double-click would start them. What they put on screen is
+      # written to the log as text and saved as a picture of the whole screen.
+      - name: Capture the no-OpenGL pop-ups (informational)
+        continue-on-error: true
+        timeout-minutes: 5
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          Add-Type @'
+          using System;
+          using System.Collections.Generic;
+          using System.Runtime.InteropServices;
+          using System.Text;
+          public static class Win {
+            delegate bool EnumProc(IntPtr hwnd, IntPtr lParam);
+            [DllImport("user32.dll")] static extern bool EnumWindows(EnumProc proc, IntPtr lParam);
+            [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr parent, EnumProc proc, IntPtr lParam);
+            [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hwnd, out uint pid);
+            [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr hwnd);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr hwnd, StringBuilder text, int max);
+            [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr hwnd, StringBuilder name, int max);
+            [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr hwnd, IntPtr after, int x, int y, int cx, int cy, uint flags);
+            [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+            [DllImport("user32.dll")] public static extern int GetSystemMetrics(int index);
+            public static IntPtr[] TopLevel(int[] pids) {
+              var found = new List<IntPtr>();
+              EnumWindows((h, l) => {
+                uint pid; GetWindowThreadProcessId(h, out pid);
+                if (IsWindowVisible(h) && Array.IndexOf(pids, (int)pid) >= 0) found.Add(h);
+                return true;
+              }, IntPtr.Zero);
+              return found.ToArray();
+            }
+            public static IntPtr[] Children(IntPtr parent) {
+              var found = new List<IntPtr>();
+              EnumChildWindows(parent, (h, l) => { found.Add(h); return true; }, IntPtr.Zero);
+              return found.ToArray();
+            }
+            public static string Describe(IntPtr h) {
+              var cls = new StringBuilder(256); GetClassName(h, cls, cls.Capacity);
+              var text = new StringBuilder(4096); GetWindowText(h, text, text.Capacity);
+              return "class='" + cls + "' text='" + text.ToString().Replace("\r", "").Replace("\n", " ") + "'";
+            }
+          }
+          '@
+          $null = [Win]::SetProcessDPIAware()
+          $shots = Join-Path $env:RUNNER_TEMP 'shots'
+          New-Item -ItemType Directory -Force $shots | Out-Null
+          $programs = @(
+            @{ Name = 'app'; Path = "$env:LOCALAPPDATA\Programs\FlexLoads\FlexLoads.exe" }
+            @{ Name = 'setup'; Path = $env:SETUP }
+          )
+          $missing = @()
+          foreach ($program in $programs) {
+            $p = Start-Process $program.Path -PassThru
+            $ids = @($p.Id)
+            try {
+              Start-Sleep -Seconds 8
+              # A program may show its window from a child process, so those count too.
+              $all = @(Get-CimInstance Win32_Process)
+              for ($i = 0; $i -lt $ids.Count; $i++) {
+                $ids += @($all | Where-Object ParentProcessId -eq $ids[$i] | ForEach-Object { [int]$_.ProcessId } | Where-Object { $ids -notcontains $_ })
+              }
+              $windows = @([Win]::TopLevel([int[]]$ids))
+              Write-Host "[$($program.Name)] process $($p.Id), exited=$($p.HasExited), visible windows=$($windows.Count)"
+              if ($windows.Count -eq 0) { $missing += $program.Name }
+              foreach ($window in $windows) {
+                Write-Host "[$($program.Name)] WINDOW $([Win]::Describe($window))"
+                foreach ($child in [Win]::Children($window)) { Write-Host "[$($program.Name)]   CONTROL $([Win]::Describe($child))" }
+                # Keep the runner's own console from covering it: topmost, without moving or resizing.
+                $null = [Win]::SetWindowPos($window, [IntPtr](-1), 0, 0, 0, 0, 0x13)
+              }
+              Start-Sleep -Seconds 1
+              try {
+                $bitmap = [System.Drawing.Bitmap]::new([Win]::GetSystemMetrics(0), [Win]::GetSystemMetrics(1))
+                $graphics = [System.Drawing.Graphics]::FromImage($bitmap)
+                $graphics.CopyFromScreen(0, 0, 0, 0, $bitmap.Size)
+                $bitmap.Save((Join-Path $shots "$($program.Name)-no-opengl.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+                Write-Host "[$($program.Name)] screen captured, $($bitmap.Width)x$($bitmap.Height)"
+                $graphics.Dispose()
+                $bitmap.Dispose()
+              } catch {
+                Write-Host "[$($program.Name)] screen capture failed: $_"
+              }
+            } finally {
+              foreach ($id in $ids) { Stop-Process -Id $id -Force -ErrorAction SilentlyContinue }
+              $null = $p.WaitForExit(10000)
+            }
+          }
+          if ($missing) { throw "No visible window from: $($missing -join ', ')" }
+
+      - name: Upload the pictures of the pop-ups
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: no-opengl-shots
+          path: ${{ runner.temp }}/shots
+
       - name: Uninstall silently and check that it is gone
         timeout-minutes: 5
         run: |
