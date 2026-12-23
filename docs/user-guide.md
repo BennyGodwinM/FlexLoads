@@ -26,12 +26,12 @@ The default location is `%LOCALAPPDATA%\Programs\FlexLoads`, for the current use
 For unattended installation:
 
 ```
-FlexLoads-1.0.1-setup.exe /S                    install silently with the defaults
-FlexLoads-1.0.1-setup.exe /S /D=C:\Tools\FL     silently into a chosen folder (/D= goes last)
-FlexLoads-1.0.1-setup.exe /S /desktop           also put a shortcut on the desktop
-FlexLoads-1.0.1-setup.exe /S /noshortcuts       no shortcuts at all
-FlexLoads-1.0.1-setup.exe /S /noregister        no entry under Installed apps
-FlexLoads-1.0.1-setup.exe /uninstall            remove FlexLoads (add /S for no window)
+FlexLoads-1.0.2-setup.exe /S                    install silently with the defaults
+FlexLoads-1.0.2-setup.exe /S /D=C:\Tools\FL     silently into a chosen folder (/D= goes last)
+FlexLoads-1.0.2-setup.exe /S /desktop           also put a shortcut on the desktop
+FlexLoads-1.0.2-setup.exe /S /noshortcuts       no shortcuts at all
+FlexLoads-1.0.2-setup.exe /S /noregister        no entry under Installed apps
+FlexLoads-1.0.2-setup.exe /uninstall            remove FlexLoads (add /S for no window)
 ```
 
 A silent run ends with exit code 0 on success, 1 on failure and 2 for an unknown switch; what it did is written to `%TEMP%\FlexLoads-setup.log`.

@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.0.2
 
 - The installer downloaded by an update is now removed on the first start after updating.
 

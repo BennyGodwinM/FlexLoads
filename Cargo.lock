@@ -863,7 +863,7 @@ dependencies = [
 
 [[package]]
 name = "flexloads-app"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "eframe",
  "egui_extras",
@@ -875,14 +875,14 @@ dependencies = [
 
 [[package]]
 name = "flexloads-cli"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "flexloads-core",
 ]
 
 [[package]]
 name = "flexloads-core"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -890,7 +890,7 @@ dependencies = [
 
 [[package]]
 name = "flexloads-setup"
-version = "1.0.1"
+version = "1.0.2"
 dependencies = [
  "eframe",
  "flexloads-core",
