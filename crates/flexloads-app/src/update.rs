@@ -11,9 +11,10 @@ use crate::app::App;
 use crate::theme::{self, icon};
 use eframe::egui::{self, Align2, RichText};
 use flexloads_core::envelope::Severity;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::mpsc::{channel, Receiver};
+use std::time::Duration;
 
 pub const DEFAULT_REPO: &str = "BennyGodwinM/FlexLoads";
 
@@ -183,17 +184,36 @@ fn stale_installers(names: &[String], current: &str) -> Vec<String> {
     names.iter().filter(|n| stale(n)).cloned().collect()
 }
 
-/// Removes installers left over from earlier updates. Failures are ignored: the next start tries
-/// again.
-pub fn clean_downloads() {
-    let dir = download_dir();
-    let Ok(entries) = std::fs::read_dir(&dir) else {
-        return;
+/// Deletes the stale installers in `dir` and returns how many could not be deleted.
+fn remove_stale(dir: &Path) -> usize {
+    let Ok(entries) = std::fs::read_dir(dir) else {
+        return 0;
     };
     let names: Vec<String> = entries.flatten().filter_map(|e| e.file_name().into_string().ok()).collect();
-    for name in stale_installers(&names, flexloads_core::VERSION) {
-        let _ = std::fs::remove_file(dir.join(name));
+    stale_installers(&names, flexloads_core::VERSION).into_iter().filter(|name| std::fs::remove_file(dir.join(name)).is_err()).count()
+}
+
+/// Waits, then calls `attempt`, until it reports nothing left or `attempts` calls have been made.
+fn retry(attempts: u32, mut attempt: impl FnMut() -> usize, mut wait: impl FnMut()) {
+    for _ in 0..attempts {
+        wait();
+        if attempt() == 0 {
+            return;
+        }
     }
+}
+
+/// Removes installers left over from earlier updates. Right after an update the installer that
+/// started this process is still running, and Windows will not delete the exe of a running
+/// program, so anything left is retried in the background for about 30 seconds. Failures are
+/// ignored: the next start tries again.
+pub fn clean_downloads() {
+    let dir = download_dir();
+    if remove_stale(&dir) == 0 {
+        return;
+    }
+    // `thread::spawn` panics if no thread can be created; the builder returns an error instead.
+    let _ = std::thread::Builder::new().spawn(move || retry(15, || remove_stale(&dir), || std::thread::sleep(Duration::from_secs(2))));
 }
 
 fn download(release: Release) -> UpdateStatus {
@@ -467,6 +487,24 @@ mod tests {
         .map(|s| s.to_string())
         .collect();
         assert_eq!(stale_installers(&names, "1.2.0"), ["FlexLoads-0.9.0-setup.exe", "FlexLoads-1.2.0-setup.exe"]);
+    }
+
+    #[test]
+    fn retries_stop_on_success_or_at_the_limit() {
+        let run = |succeeds_on: u32| {
+            let (mut tries, mut waits) = (0, 0);
+            retry(
+                5,
+                || {
+                    tries += 1;
+                    usize::from(tries < succeeds_on)
+                },
+                || waits += 1,
+            );
+            (tries, waits)
+        };
+        assert_eq!(run(3), (3, 3));
+        assert_eq!(run(u32::MAX), (5, 5));
     }
 
     #[test]

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The installer downloaded by an update is now removed on the first start after updating.
+
 ## 1.0.1
 
 - Without OpenGL 2.0 the workbench and the installer now explain the problem instead of closing silently.
