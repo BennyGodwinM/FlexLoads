@@ -10,5 +10,8 @@ description = "Command-line front end for FlexLoads: validation, batch runs, exp
 name = "flexloads-cli"
 path = "src/main.rs"
 
+[build-dependencies]
+flexloads-core = { path = "../flexloads-core" }
+
 [dependencies]
 flexloads-core = { path = "../flexloads-core" }

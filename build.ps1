@@ -36,6 +36,17 @@ if (-not $env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR = Join-Path $env:TEMP 'f
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force $dist | Out-Null
 
+$version = (Select-String -Path (Join-Path $root 'Cargo.toml') -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+
+# Every program carries the product name and the version being built in its version details
+# (Properties > Details in Explorer). Code signing services require both on each signed file.
+function Assert-VersionDetails([string]$Path) {
+    $info = (Get-Item $Path).VersionInfo
+    if ($info.ProductName -ne 'FlexLoads' -or $info.ProductVersion -ne $version -or $info.FileVersion -ne $version) {
+        throw "$Path has the wrong version details: product '$($info.ProductName)', product version '$($info.ProductVersion)', file version '$($info.FileVersion)'; expected FlexLoads $version."
+    }
+}
+
 Push-Location $root
 try {
     $packages = @('-p', 'flexloads-cli')
@@ -45,7 +56,11 @@ try {
     $bin = Join-Path $env:CARGO_TARGET_DIR 'release'
     $cli = Join-Path $dist 'flexloads-cli.exe'
     Copy-Item (Join-Path $bin 'flexloads-cli.exe') $dist -Force
-    if (-not $CoreOnly) { Copy-Item (Join-Path $bin 'FlexLoads.exe') $dist -Force }
+    Assert-VersionDetails $cli
+    if (-not $CoreOnly) {
+        Copy-Item (Join-Path $bin 'FlexLoads.exe') $dist -Force
+        Assert-VersionDetails (Join-Path $dist 'FlexLoads.exe')
+    }
     if ($Test) {
         & $cli selftest
         if ($LASTEXITCODE -ne 0) { throw 'Validation suite reported failures.' }
@@ -67,13 +82,14 @@ try {
         cargo build --release --locked -p flexloads-setup
         if ($LASTEXITCODE -ne 0) { throw "cargo build of the uninstaller failed ($LASTEXITCODE)" }
         Copy-Item (Join-Path $bin 'flexloads-setup.exe') (Join-Path $stage 'uninstall.exe')
+        Assert-VersionDetails (Join-Path $stage 'uninstall.exe')
         $env:FLEXLOADS_PAYLOAD = $stage
         cargo build --release --locked -p flexloads-setup
         if ($LASTEXITCODE -ne 0) { throw "cargo build of the installer failed ($LASTEXITCODE)" }
-        $version = (Select-String -Path (Join-Path $root 'Cargo.toml') -Pattern '^version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
         # The update check looks for a release asset whose name contains "setup" and ends in ".exe".
         $setup = Join-Path $dist "FlexLoads-$version-setup.exe"
         Copy-Item (Join-Path $bin 'flexloads-setup.exe') $setup -Force
+        Assert-VersionDetails $setup
         Write-Host ("Installer: {0} ({1:N1} MB)" -f $setup, ((Get-Item $setup).Length / 1MB))
     }
 } finally { Pop-Location }

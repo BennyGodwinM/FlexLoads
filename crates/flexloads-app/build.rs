@@ -6,6 +6,7 @@
 //! `windows-sys` crates ship, so an empty archive named `libshlwapi.a` is enough to satisfy the
 //! `-lshlwapi` request. A full MinGW installation has the real library; either one links fine.
 
+use flexloads_core::winres::{self, FileInfo};
 use std::{env, fs, path::PathBuf};
 
 fn main() {
@@ -15,9 +16,10 @@ fn main() {
         // An `ar` archive with no members is just the 8-byte magic string.
         fs::write(out.join("libshlwapi.a"), b"!<arch>\n").expect("write libshlwapi.a");
         println!("cargo:rustc-link-search=native={}", out.display());
-        // The logo as the program's file icon.
-        let icon = out.join("icon.o");
-        fs::write(&icon, flexloads_core::winres::icon_object()).expect("write icon.o");
-        println!("cargo:rustc-link-arg-bins={}", icon.display());
+        // The logo as the file icon, and the version details.
+        let resources = out.join("resources.o");
+        let info = FileInfo { description: "FlexLoads workbench", file_name: "FlexLoads.exe", icon: true };
+        fs::write(&resources, winres::object(&info)).expect("write resources.o");
+        println!("cargo:rustc-link-arg-bins={}", resources.display());
     }
 }

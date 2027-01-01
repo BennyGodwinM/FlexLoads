@@ -7,7 +7,9 @@
 //!    keeps working; such an installer says so when started and installs nothing.
 //! 2. Provides the empty `libshlwapi.a` the Rust GNU toolchain lacks (see the workbench's
 //!    build script for the explanation).
+//! 3. Links the file icon and the version details.
 
+use flexloads_core::winres::{self, FileInfo};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::{env, fs};
@@ -49,9 +51,12 @@ fn main() {
     if env::var("TARGET").unwrap_or_default().ends_with("windows-gnu") {
         fs::write(out.join("libshlwapi.a"), b"!<arch>\n").expect("write libshlwapi.a");
         println!("cargo:rustc-link-search=native={}", out.display());
-        // The logo as the program's file icon.
-        let icon = out.join("icon.o");
-        fs::write(&icon, flexloads_core::winres::icon_object()).expect("write icon.o");
-        println!("cargo:rustc-link-arg-bins={}", icon.display());
+        // The logo as the file icon, and the version details. Built without a payload, this
+        // program is what gets installed as the uninstaller.
+        let setup = format!("FlexLoads-{}-setup.exe", flexloads_core::VERSION);
+        let info = if files.is_empty() { FileInfo { description: "FlexLoads uninstaller", file_name: "uninstall.exe", icon: true } } else { FileInfo { description: "FlexLoads installer", file_name: &setup, icon: true } };
+        let resources = out.join("resources.o");
+        fs::write(&resources, winres::object(&info)).expect("write resources.o");
+        println!("cargo:rustc-link-arg-bins={}", resources.display());
     }
 }
