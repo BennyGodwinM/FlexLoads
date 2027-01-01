@@ -47,7 +47,7 @@ Current transport rules (14 CFR 25.341 and CS 25.341) do not fix the length of t
 
 Two ratios lower the gust velocity at low altitude: maximum landing weight and maximum zero-fuel weight, each divided by maximum take-off weight. Leave them at 1 if you do not know them; that gives the highest gust velocity.
 
-Read the result with one caution. The aircraft in the simulation heaves but does not pitch. A real aircraft pitches into a long gust, which relieves it, so the loads of the long gusts are likely too high. Like the dynamic gust response, the sweep adds no load cases and does not change the envelope or the margins.
+Read the result with one caution. The aircraft in the simulation heaves but does not pitch. A real aircraft pitches into a long gust, which lowers the first peak and adds a rebound of the opposite sign once the gust has passed. Treat the loads of the longest gusts as uncertain. Like the dynamic gust response, the sweep adds no load cases and does not change the envelope or the margins.
 
 ## Mission cases
 

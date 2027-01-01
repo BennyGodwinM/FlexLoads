@@ -900,7 +900,7 @@ th{background:#eef2f6;text-align:left;padding:6px 8px;border-bottom:1px solid #c
                     worst = Some((total, g));
                 }
             }
-            h.push_str("</table><p class='note'>The sweep of gust lengths of 14 CFR / CS 25.341(a): 1 - cosine gusts with gradient distances from 30 ft to 350 ft, each with its own design gust velocity. The row shows the gust length that gives the largest root bending increment. The aircraft heaves but does not pitch, which overstates the loads of the long gusts. The envelope and the margins of safety above do not include these values.</p>");
+            h.push_str("</table><p class='note'>The sweep of gust lengths of 14 CFR / CS 25.341(a): 1 - cosine gusts with gradient distances from 30 ft to 350 ft, each with its own design gust velocity. The row shows the gust length that gives the largest root bending increment. The aircraft heaves but does not pitch. Pitch would lower the first peak of a long gust and add a rebound, so treat the loads of the longest gusts with caution. The envelope and the margins of safety above do not include these values.</p>");
             if let Some((_, g)) = worst {
                 let t = g.tuned.as_ref().unwrap();
                 let _ = write!(h, "<p class='note'>The chart shows the flight point with the largest root bending in the gust: {}, {:.0} m, {}.</p>", esc(&g.mass_name), g.altitude, g.speed_name);

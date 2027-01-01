@@ -734,7 +734,7 @@ fn build_issues(r: &mut AnalysisResults) {
                 "Gust response",
                 format!("Tuned gust: root bending is largest for a gust gradient of {:.0} m", t.gradients[i]),
                 format!(
-                    "Largest root bending of the gust-length sweep of 14 CFR / CS 25.341(a): {}, {:.0} m, {} = {:.0} m/s EAS, gradient {:.0} m ({:.0} ft), design gust velocity {:.1} m/s EAS (reference {:.1} m/s, flight profile factor {:.2}). The increment is {:.2} x that of the quasi-steady gust case at the same point.{} The aircraft heaves but does not pitch, which overstates the loads of the long gusts.",
+                    "Largest root bending of the gust-length sweep of 14 CFR / CS 25.341(a): {}, {:.0} m, {} = {:.0} m/s EAS, gradient {:.0} m ({:.0} ft), design gust velocity {:.1} m/s EAS (reference {:.1} m/s, flight profile factor {:.2}). The increment is {:.2} x that of the quasi-steady gust case at the same point.{} The aircraft heaves but does not pitch. Pitch would lower the first peak of a long gust and add a rebound, so treat the loads of the longest gusts with caution.",
                     g.mass_name, g.altitude, g.speed_name, g.veas, t.gradients[i], t.gradients[i] / 0.3048, t.u_ds[i], t.u_ref, t.fg, ratio(g), edge
                 ),
                 None,

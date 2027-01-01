@@ -463,7 +463,7 @@ The rule gives one reference velocity for speeds from V_B to V_C, so the V_B and
 
 For each flight point the program keeps the peak load factor increment and the peak root shear, bending and torque of every gust length, the length that is critical for each, and the largest increment over all lengths at every station. Short gusts excite the wing modes and long gusts move the whole aircraft, so different loads peak at different lengths. The sweep uses a coarser time step than the single gust (60 steps per gust length and 16 per period of the highest mode). On the regional transport example its peaks are within 0.2 % of those found with the fine step.
 
-Two limits apply. The aircraft heaves but does not pitch; a real aircraft pitches into a long gust, which relieves it, so the loads of the long gusts are likely overstated. And the same rule asks for continuous turbulence (25.341(b)), which is not computed. The results are reported next to the static envelope and are not part of it. A finding is raised when they exceed it, by the same measure as for the single gust.
+Two limits apply. The aircraft heaves but does not pitch. A real aircraft pitches into a long gust: that lowers the first peak, and once the gust has passed it leaves the aircraft at an angle to the flow, which gives a rebound of the opposite sign. The limits chapter gives figures from a trial; treat the loads of the longest gusts with caution. And the same rule asks for continuous turbulence (25.341(b)), which is not computed. The results are reported next to the static envelope and are not part of it. A finding is raised when they exceed it, by the same measure as for the single gust.
 ### Cases generated
 
 For every enabled mass case and every altitude station:
@@ -500,7 +500,7 @@ Findings are raised for negative or low margins, flutter, divergence or reversal
 | Small deflections | Tip deflection below 10 to 15 % of the semi-span | Follower forces and geometric stiffening are missed |
 | Clamped root, rigid fuselage | Wing modes well separated from fuselage modes | Whole-aircraft flutter and body-freedom flutter are not found |
 | Quasi-steady manoeuvres; gusts by Pratt's formula and by a simulation with heave and the wing modes, for one gust or the tuned family of gust lengths | Preliminary design | Pitch response and continuous turbulence need a full dynamic loads analysis |
-| Two-dimensional Wagner and Kussner lags on the steady influence matrix | High aspect ratio | Lift builds up faster on a low-aspect-ratio wing, so the lag is overstated |
+| Wagner and Kussner lags of a two-dimensional aerofoil, or of a finite wing chosen by aspect ratio, on the steady influence matrix | Transport wings, where the two choices differ by a few per cent | The finite-wing functions were derived for elliptic wings; neither choice has been compared with a measured gust response |
 | Incompressible strip unsteady aerodynamics | High aspect ratio, low Mach | Compressible, low-aspect-ratio or T-tail flutter needs a doublet-lattice method |
 | Tail as a point force | Wing loads | Tail, fuselage and control-surface loads are not produced |
 | Idealised two-cover box | Trade studies | No fatigue, damage tolerance, joints, cut-outs or local effects |
