@@ -114,6 +114,17 @@ Two things in the build are deliberate and should be kept:
 
 `flexloads-cli selftest`, Analysis > Validation Suite and the automated tests all run the same 40 checks: beam deflections and frequencies, lifting-line results, the Goland wing flutter benchmark, rotating-beam frequencies, hover momentum theory, Glauert inflow and others. Each is listed with its reference and error in [Validation](docs/validation.md). A check that passes shows the building block is right; it does not validate a model you build from it.
 
+## Privacy
+
+FlexLoads does its work on your computer. It sends nothing about you, your models or your results to anyone.
+
+It contacts one outside system, GitHub, and only for updates:
+
+- When the workbench starts, it asks `api.github.com` for the latest release of the release source (by default this repository). The request carries the repository name and the fixed client name `FlexLoads-update-check`. As with any web request, GitHub sees your IP address; see the [GitHub Privacy Statement](https://docs.github.com/site-policy/privacy-policies/github-general-privacy-statement). Untick "Check when FlexLoads starts" under Learn > Check for Updates to switch this off.
+- An installer is downloaded from GitHub only when you press "Download installer" in that dialog.
+
+The installer, the uninstaller and the command-line program make no network connections. Links in the guide open in your browser when you click them.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
