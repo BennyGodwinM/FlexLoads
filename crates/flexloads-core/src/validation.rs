@@ -4,6 +4,7 @@
 
 use crate::model::*;
 use crate::numerics::*;
+use crate::gust;
 use crate::solver::*;
 use crate::stability;
 use std::f64::consts::PI;
@@ -146,6 +147,16 @@ pub fn run() -> Vec<TestResult> {
     let tm = ts.mass(6000.0);
     check(&mut r, "Root shear = lift - n g m (semi-wing) [N]", lift / 2.0 - 2.5 * G0 * tm.semi_wing_mass, cr.shear[0], 1e-6, "Free body of the semi-wing");
     check(&mut r, "Aft sweep: flexible / rigid lift slope below 1", 1.0, if cr.cl_alpha_flex < cr.cl_alpha_rigid { 1.0 } else { 0.0 }, 0.0, "Bend-twist wash-out of a swept-back wing");
+
+    // --- dynamic gust -----------------------------------------------------------------------
+    for mu in [15.0, 40.0, 120.0] {
+        let kg = gust::rigid_gust_factor(&sol, mu, gust::PRATT_GRADIENT_CHORDS).unwrap_or(f64::NAN);
+        check(&mut r, &format!("Gust factor of the rigid aircraft, mass ratio {:.0}", mu), gust::pratt_factor(mu), kg, 2.5, "Pratt and Walker, NACA Report 1206: 0.88 mu / (5.3 + mu), itself a curve fit");
+    }
+    let mut tg = regional_transport();
+    tg.settings.modes = 12;
+    let (lift_end, lift_static) = gust::steady_gust_lift(&AeroelasticSolver::new(&tg).unwrap(), 6000.0, 3000.0, 150.0, 5.0).unwrap_or((f64::NAN, f64::NAN));
+    check(&mut r, "Sharp-edged gust on an aircraft too heavy to move: final wing lift [N]", lift_static, lift_end, 0.5, "Static aeroelastic solution of the same wing");
     rotor_checks(&mut r);
     r
 }

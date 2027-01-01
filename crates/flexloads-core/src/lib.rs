@@ -9,6 +9,7 @@
 //!   solver      mesh, mass, vortex lattice, static aeroelastic trim, internal loads, margins
 //!   stability   flutter (p-k), divergence, aileron reversal
 //!   rotor       rotating blade, blade-element rotor loads, trim, multi-rotor arms, fan plot
+//!   gust        time response of the flexible aircraft to a discrete gust
 //!   envelope    V-n diagrams, load-case generation, parallel run, envelopes, findings
 //!   export      JSON / CSV / NASTRAN / tool connectors / HTML report
 //!   validation  benchmark suite
@@ -20,6 +21,7 @@
 pub mod envelope;
 pub mod examples;
 pub mod export;
+pub mod gust;
 pub mod logo;
 pub mod model;
 pub mod numerics;

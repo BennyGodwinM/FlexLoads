@@ -24,7 +24,9 @@ FlexLoads is built for conceptual and preliminary design: fast, physically sound
 - **Linear structure.** Small deflections and a straight Euler-Bernoulli beam along the mean elastic axis. Results above roughly 10 to 15 % tip deflection are indicative only; the findings flag this. A cranked load path is represented by its mean sweep.
 - **A cantilevered semi-wing.** The fuselage is rigid and the root is clamped. Free-free modes, fuselage flexibility, engine-pylon modes and whole-aircraft dynamics are not represented.
 - **One planar lifting wing.** No second wing, strut, joined wing, winglet or significant dihedral.
-- **Quasi-steady manoeuvres and discrete gusts.** No time-domain manoeuvre simulation, no continuous turbulence, no dynamic gust response, no landing, taxi or ground loads.
+- **Quasi-steady manoeuvres.** No time-domain manoeuvre simulation, no landing, taxi or ground loads.
+- **Discrete gusts only.** Gusts are solved quasi-steadily by Pratt's formula, and dynamically for one 1 - cosine gust with heave and the wing modes. There is no pitch response, no tuned family of gust lengths as current transport rules require, and no continuous turbulence. The load envelope and the margins of safety use the quasi-steady gust cases only; the dynamic results are reported next to them.
+- **Two-dimensional lift lags in the gust response.** The Wagner and Kussner functions of a two-dimensional aerofoil are applied to the three-dimensional steady lift. Lift builds up faster on a low-aspect-ratio wing.
 - **Strip unsteady aerodynamics for flutter**, incompressible and without tip-loss correction. This matches the classical benchmarks and is usually conservative for high aspect ratios; it is not a substitute for a doublet-lattice flutter analysis, and it does not find control-surface, T-tail or body-freedom flutter.
 - **The balancing surface is a point force.** Tail, canard, fuselage and control-surface loads are not produced. Canard downwash on the wing is ignored. A tailless aircraft is not trimmed in pitch.
 - **Simplified strength checks** of an idealised two-cover box: cover tension, compression, skin buckling and web shear. No fatigue, damage tolerance, joints, cut-outs, pressure or local effects.
@@ -46,7 +48,7 @@ FlexLoads is built for conceptual and preliminary design: fast, physically sound
 
 ## 5. What has been validated
 
-The validation chapter lists every check and gives the status of each part of the program. In short: the structural and numerical kernels, classical aerodynamics, Goland-wing divergence and flutter, rotating-blade modes and hover performance are verified against exact or published results. Forward-flight rotor loads, the gust and manoeuvre case logic and the strength checks are first-cut engineering methods that have not been compared with flight or test data.
+The validation chapter lists every check and gives the status of each part of the program. In short: the structural and numerical kernels, classical aerodynamics, Goland-wing divergence and flutter, rotating-blade modes and hover performance are verified against exact or published results. Forward-flight rotor loads, the gust and manoeuvre case logic and the strength checks are first-cut engineering methods that have not been compared with flight or test data. The dynamic gust response is verified for the rigid aircraft against Pratt's gust factor and for a slow gust against the static solution; the response of the flexible wing has not been compared with another dynamic loads code or with flight data.
 
 ## 6. Tool interfaces
 

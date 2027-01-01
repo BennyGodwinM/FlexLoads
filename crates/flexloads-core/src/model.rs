@@ -515,6 +515,10 @@ pub struct DesignCriteria {
     pub include_maneuver_cases: bool,
     /// Flight points taken from the mission profile.
     pub include_mission_cases: bool,
+    /// Time response of the flexible aircraft to the design gust at VB, VC and VD.
+    pub include_dynamic_gust: bool,
+    /// Gradient distance of that gust in mean aerodynamic chords. Pratt's formula is built on 12.5.
+    pub gust_gradient_chords: f64,
 }
 
 impl Default for DesignCriteria {
@@ -540,6 +544,8 @@ impl Default for DesignCriteria {
             include_roll_cases: true,
             include_maneuver_cases: true,
             include_mission_cases: true,
+            include_dynamic_gust: true,
+            gust_gradient_chords: 12.5,
         }
     }
 }

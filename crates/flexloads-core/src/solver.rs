@@ -260,6 +260,8 @@ pub struct MassModel {
     pub lump_y: Vec<f64>,
     pub lump_x: Vec<f64>,
     pub lump_m: Vec<f64>,
+    /// Pitch inertia of each lump about its own centre of gravity.
+    pub lump_icg: Vec<f64>,
     pub m: Mat,
     /// Displacement under a 1 g downward inertia load.
     pub ug: Vec<f64>,
@@ -281,6 +283,7 @@ impl MassModel {
             lump_y: Vec::new(),
             lump_x: Vec::new(),
             lump_m: Vec::new(),
+            lump_icg: Vec::new(),
             m: Mat::zeros(dof, dof),
             ug: Vec::new(),
             alpha_g: Vec::new(),
@@ -320,6 +323,7 @@ impl MassModel {
                 mm.lump_y.push(eta * mesh.semi_span);
                 mm.lump_x.push(g.x_ea(eta) + d);
                 mm.lump_m.push(m);
+                mm.lump_icg.push(icg);
             }
         }
         for pm in &p.point_masses {
@@ -333,6 +337,7 @@ impl MassModel {
             mm.lump_y.push(eta * mesh.semi_span);
             mm.lump_x.push(g.x_ea(eta) + pm.x_offset);
             mm.lump_m.push(pm.mass);
+            mm.lump_icg.push(pm.pitch_inertia.max(0.0));
         }
         mm.semi_wing_mass = mm.lump_m.iter().sum();
         mm.ug = mesh.klu.solve(&fg);

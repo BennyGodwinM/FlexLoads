@@ -58,6 +58,7 @@ pub enum CenterTab {
     Spanwise,
     Envelope,
     Stability,
+    Gust,
     Margins,
     Mission,
     Learn,
@@ -259,6 +260,7 @@ pub struct App {
     // page state
     pub vn_index: usize,
     pub stab_index: usize,
+    pub gust_index: usize,
     pub station: usize,
     pub case_filter: String,
     pub critical_only: bool,
@@ -309,6 +311,7 @@ impl App {
             update: crate::update::UpdateState::default(),
             vn_index: 0,
             stab_index: 0,
+            gust_index: 0,
             station: 0,
             case_filter: String::new(),
             critical_only: false,
@@ -370,6 +373,7 @@ impl App {
         self.case_order_dirty = true;
         self.vn_index = 0;
         self.stab_index = 0;
+        self.gust_index = 0;
         self.station = 0;
         self.view.fit = true;
         self.view.contour = Contour::None;
@@ -965,6 +969,7 @@ impl App {
                                 b(ui, icon::LAYERS, "Spanwise\nLoads", "Lift, shear, bending and torque of the selected case", has, Action::Show(CenterTab::Spanwise));
                                 b(ui, icon::ENVELOPE, "Loads\nEnvelope", "Max / min loads over all cases and bending-torque potato plot", has, Action::Show(CenterTab::Envelope));
                                 b(ui, icon::FLUTTER, "Stability", "Flutter V-g / V-f, divergence and reversal boundaries", has, Action::Show(CenterTab::Stability));
+                                b(ui, icon::DIAGNOSTIC, "Gust\nResponse", "The flexible aircraft flown through the design gust, against the quasi-steady gust case", has, Action::Show(CenterTab::Gust));
                                 b(ui, icon::MARGIN, "Margins", "Margins of safety along the span", has, Action::Show(CenterTab::Margins));
                                 b(ui, icon::MISSION, "Mission", "Loads along the mission profile", has, Action::Show(CenterTab::Mission));
                             });

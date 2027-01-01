@@ -6,6 +6,7 @@
 
 use crate::model::*;
 use crate::solver::*;
+use crate::gust::{self, FlightPoint, GustPoint};
 use crate::stability::{self, StabilityPoint};
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -78,6 +79,8 @@ pub struct AnalysisResults {
     pub cases: Vec<CaseResult>,
     pub vn: Vec<VnData>,
     pub stability: Vec<StabilityPoint>,
+    /// Dynamic gust response at the design speeds; empty when it is switched off.
+    pub gust: Vec<GustPoint>,
     pub envelope: EnvelopeData,
     pub issues: Vec<Issue>,
     pub elapsed_seconds: f64,
@@ -336,7 +339,7 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
         solver.p = p.clone();
         let envelope = build_envelope(solver.mesh.n, &[]);
         let n = rotor.cases.len();
-        let res = AnalysisResults { solver, cases: Vec::new(), vn: Vec::new(), stability: Vec::new(), envelope, issues, elapsed_seconds: start.elapsed().as_secs_f64(), wing_mass: 0.0, max_tip_deflection: 0.0, rotor: Some(rotor) };
+        let res = AnalysisResults { solver, cases: Vec::new(), vn: Vec::new(), stability: Vec::new(), gust: Vec::new(), envelope, issues, elapsed_seconds: start.elapsed().as_secs_f64(), wing_mass: 0.0, max_tip_deflection: 0.0, rotor: Some(rotor) };
         progress(1.0, &format!("Analysis complete: {} rotor load cases in {:.2} s", n, res.elapsed_seconds));
         return Ok(res);
     }
@@ -375,7 +378,7 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
             let (_, vd) = design_speeds(&p.criteria, pts[i].2);
             let r = stability::assess(&solver, &pts[i].0, pts[i].1, pts[i].2, vd);
             let d = sdone.fetch_add(1, Ordering::Relaxed) + 1;
-            progress(0.60 + 0.35 * d as f64 / pts.len() as f64, &format!("Flutter / divergence sweep {} / {}", d, pts.len()));
+            progress(0.60 + 0.28 * d as f64 / pts.len() as f64, &format!("Flutter / divergence sweep {} / {}", d, pts.len()));
             r
         });
         if cancel.load(Ordering::Relaxed) {
@@ -385,10 +388,45 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
             stab.push(r?);
         }
     }
+    // Dynamic gust response at the gust speeds of every V-n diagram.
+    let (mut gust_points, mut gust_errors) = (Vec::new(), Vec::new());
+    if p.criteria.include_dynamic_gust {
+        let c = &p.criteria;
+        let mut pts = Vec::new();
+        for v in &vn {
+            let Some(mc) = p.mass_cases.iter().find(|m| m.enabled && m.name == v.mass_name) else { continue };
+            for (name, veas, ude, dn) in [("VB", v.vb, c.gust_vb * gust_scale(v.altitude, 38.0 / 66.0), v.dn_vb), ("VC", v.vc, c.gust_vc * gust_scale(v.altitude, 0.5), v.dn_vc), ("VD", v.vd, c.gust_vd * gust_scale(v.altitude, 0.5), v.dn_vd)] {
+                if veas >= 1.0 && ude > 0.0 {
+                    pts.push((mc, v.altitude, name, veas, ude, dn));
+                }
+            }
+        }
+        let gdone = AtomicUsize::new(0);
+        let gp = par_map(pts.len(), cancel, |i| {
+            let (mc, altitude, name, veas, ude, dn) = pts[i];
+            let fp = FlightPoint { gross_mass: mc.gross_mass, wing_fuel: mc.wing_fuel, altitude, veas };
+            let r = gust::assess(&solver, &mc.name, &fp, mc.cg_frac_mac, name, ude, dn, c.gust_gradient_chords);
+            let d = gdone.fetch_add(1, Ordering::Relaxed) + 1;
+            progress(0.88 + 0.07 * d as f64 / pts.len() as f64, &format!("Dynamic gust response {} / {}", d, pts.len()));
+            r
+        });
+        if cancel.load(Ordering::Relaxed) {
+            return Err("Analysis cancelled.".into());
+        }
+        for r in gp.into_iter().flatten() {
+            match r {
+                Ok(g) => gust_points.push(g),
+                Err(e) => gust_errors.push(e),
+            }
+        }
+    }
     progress(0.96, "Enveloping loads and checking margins");
     let envelope = build_envelope(solver.mesh.n, &results);
-    let mut res = AnalysisResults { solver, cases: results, vn, stability: stab, envelope, issues: Vec::new(), elapsed_seconds: 0.0, wing_mass: 0.0, max_tip_deflection: 0.0, rotor: None };
+    let mut res = AnalysisResults { solver, cases: results, vn, stability: stab, gust: gust_points, envelope, issues: Vec::new(), elapsed_seconds: 0.0, wing_mass: 0.0, max_tip_deflection: 0.0, rotor: None };
     build_issues(&mut res);
+    if let Some(first) = gust_errors.first() {
+        res.issues.push(Issue { severity: Severity::Warning, category: "Gust response".into(), title: format!("Dynamic gust response not computed at {} flight point(s)", gust_errors.len()), detail: first.clone(), case_id: None });
+    }
     for (title, detail) in p.advisories() {
         res.issues.push(Issue { severity: Severity::Warning, category: "Inputs".into(), title, detail, case_id: None });
     }
@@ -621,6 +659,55 @@ fn build_issues(r: &mut AnalysisResults) {
                     );
                 }
             }
+        }
+    }
+
+    // Dynamic gust: how it compares with the quasi-steady gust, and whether the static envelope covers it.
+    if let Some(g) = r.gust.iter().filter(|g| !g.root_bending_factor.is_nan()).max_by(|a, b| a.root_bending_factor.partial_cmp(&b.root_bending_factor).unwrap()) {
+        let f = g.root_bending_factor;
+        push(
+            if f > 1.0 { Severity::Info } else { Severity::Ok },
+            "Gust response",
+            format!("Dynamic gust: root bending increment up to {:.2} x the quasi-steady gust", f),
+            format!(
+                "Largest at {}, {:.0} m, {} = {:.0} m/s EAS: a {:.1} m/s EAS gust with a gradient of {:.1} m. The load factor increment peaks at {:.2}, against {:.2} from Pratt's formula. The simulation lets the wing vibrate and meet the gust root first; the quasi-steady case does neither.",
+                g.mass_name, g.altitude, g.speed_name, g.veas, g.ude, g.gradient, g.dn_dynamic, g.dn_pratt
+            ),
+            None,
+        );
+        // Worst overshoot of 1 g plus or minus the dynamic increment beyond the static envelope,
+        // looked for where the envelope is not close to zero.
+        let env = &r.envelope;
+        let mut worst: Option<(f64, &str, usize, &GustPoint)> = None;
+        for g in &r.gust {
+            for (name, level, peak, hi, lo) in [("bending", &g.level_bending, &g.peak_bending, &env.max_bending, &env.min_bending), ("shear", &g.level_shear, &g.peak_shear, &env.max_shear, &env.min_shear), ("torque", &g.level_torque, &g.peak_torque, &env.max_torque, &env.min_torque)] {
+                let scale = hi.iter().chain(lo.iter()).fold(0.0_f64, |m, v| m.max(v.abs()));
+                for k in 0..hi.len().min(level.len()) {
+                    let (top, bottom) = GustPoint::total(level, peak, k);
+                    for (total, limit) in [(top, hi[k]), (-bottom, -lo[k])] {
+                        if limit > 0.05 * scale && total / limit > worst.map_or(1.0, |w| w.0) {
+                            worst = Some((total / limit, name, k, g));
+                        }
+                    }
+                }
+            }
+        }
+        match worst {
+            Some((ratio, name, k, g)) if ratio > 1.02 => push(
+                Severity::Warning,
+                "Gust response",
+                format!("Dynamic gust exceeds the static load envelope: {} {:+.0} %", name, 100.0 * (ratio - 1.0)),
+                format!(
+                    "At eta = {:.2} (y = {:.2} m), {}, {:.0} m, {}. The envelope and the margins of safety are built from the quasi-steady cases only, so they do not cover this. Compare the two under Gust response and allow for the difference when sizing.",
+                    k as f64 / n as f64,
+                    r.solver.mesh.y_node[k],
+                    g.mass_name,
+                    g.altitude,
+                    g.speed_name
+                ),
+                None,
+            ),
+            _ => push(Severity::Ok, "Gust response", "Dynamic gust loads stay inside the static load envelope".into(), "1 g flight plus or minus the dynamic gust increment does not exceed the enveloped shear, bending or torque by more than 2 % at any station.".into(), None),
         }
     }
 

@@ -392,6 +392,43 @@ delta n = K_g rho0 U_de V_EAS a_flex / (2 W / S)
 
 The derived gust velocities U_de default to 20.12, 15.24 and 7.62 m/s (66, 50 and 25 ft/s) at V_B, V_C and V_D. Above 20 000 ft they reduce linearly, reaching 38/66 of the V_B value and half of the V_C and V_D values at 50 000 ft.
 
+### Dynamic gust response
+
+Pratt's formula assumes a rigid aircraft. The dynamic gust response flies the same gust in time with the wing free to vibrate, at V_B, V_C and V_D of every mass case and altitude. It is a separate result set: the load cases, the envelope and the margins are still built from the quasi-steady cases above.
+
+**Gust.** A "1 - cosine" gust of peak velocity U (the derived gust velocity of the flight point, converted to a true speed) and gradient distance H:
+
+```
+w_g(x) = (U / 2) (1 - cos(pi x / H))     for 0 <= x <= 2 H
+H      = 12.5 MAC by default, the gust behind Pratt's formula
+```
+
+Each strip meets the gust when its own leading edge reaches it, so a swept wing enters root first.
+
+**Motion.** The freedoms are the heave z of the whole aircraft and the wing's normal modes of section 14, which are clamped at a root that rides on the heaving fuselage. Pitch is not a freedom, as in Pratt's formula. For half the aircraft:
+
+```
+[ m/2   p' ] [ z''   ]   [ 0    0     ] [ z   ]   [ sum of the strip lift ]
+[ p     I  ] [ eta'' ] + [ 0    w_i^2 ] [ eta ] = [ generalised air loads ]
+
+p_i = share of the wing mass that mode i carries in heave
+```
+
+**Aerodynamics.** The steady influence matrix A of section 6 gives the strip lift for an effective angle of attack, so a slow gust ends at the static aeroelastic answer of section 7:
+
+```
+L         = q A alpha_eff + the apparent-mass terms of section 15
+alpha_qs  = alpha - z_dot / V + b (1/2 - a) alpha_dot / V        at the three-quarter chord
+alpha_eff = Wagner lag of alpha_qs + Kussner lag of w_g / V
+Wagner      phi(s) = 1 - 0.165 exp(-0.0455 s) - 0.335 exp(-0.3 s)
+Kussner     psi(s) = 1 - 0.236 exp(-0.058 s) - 0.513 exp(-0.364 s) - 0.171 exp(-2.42 s)
+```
+
+with s the distance travelled in semi-chords. Each exponential becomes one state variable per strip. The equations are linear and are integrated with the trapezoidal rule, which is stable for every mode.
+
+**Loads.** Shear, bending and torque at each node are summed outboard from the air loads and from the inertia force of every mass lump with its own acceleration, as in section 10. The program reports the largest increment at every station, the load-factor increment at the fuselage, and the time histories at the root. All of these are increments about 1 g flight. The model is linear, so a down gust gives the same values with the sign reversed.
+
+**Comparison.** Next to each result stands the increment of the matching quasi-steady gust case (that case minus 1 g flight). Their ratio at the wing root is the dynamic factor. It differs from 1 for three reasons: the wing vibrates, so its mass does not follow the fuselage at once; the elastic wash-out of a swept wing takes time to develop, so the lift starts at the rigid value; and the wing meets the gust root first. The factor is largest when the time to cross the gust is close to the period of the first bending mode. A finding is raised when 1 g plus or minus the dynamic increment exceeds the static envelope by more than 2 %.
 ### Cases generated
 
 For every enabled mass case and every altitude station:
@@ -415,7 +452,7 @@ A case whose aircraft lift coefficient `n W / (q S)` lies more than 3 % beyond C
 
 After all cases are solved (in parallel on all processor cores), the program records at every station the largest and smallest shear, bending moment and torque and the case responsible for each, and the lowest margin with its case and failure mode. The bending-torque plot shows every case at one station with its convex hull: the cases on the hull are the ones a stress analyst needs.
 
-Findings are raised for negative or low margins, flutter, divergence or reversal below the required speed, low aileron effectiveness at VD, tip deflection beyond the range of linear beam theory, stall-limited and Mach-capped cases, and questionable inputs.
+Findings are raised for negative or low margins, flutter, divergence or reversal below the required speed, low aileron effectiveness at VD, tip deflection beyond the range of linear beam theory, stall-limited and Mach-capped cases, dynamic gust loads beyond the static envelope, and questionable inputs.
 
 ## 18. Assumptions and where they hold
 
@@ -427,7 +464,8 @@ Findings are raised for negative or low margins, flutter, divergence or reversal
 | Straight Euler-Bernoulli beam | Aspect ratio above about 3, modest crank | Low-aspect-ratio and delta wings need a plate or shell model |
 | Small deflections | Tip deflection below 10 to 15 % of the semi-span | Follower forces and geometric stiffening are missed |
 | Clamped root, rigid fuselage | Wing modes well separated from fuselage modes | Whole-aircraft flutter and body-freedom flutter are not found |
-| Quasi-steady manoeuvres, Pratt gusts | Preliminary design | Dynamic gust response and continuous turbulence need a time- or frequency-domain analysis |
+| Quasi-steady manoeuvres; gusts by Pratt's formula and by a simulation with heave and the wing modes | Preliminary design | Pitch response, a tuned family of gust lengths and continuous turbulence need a full dynamic loads analysis |
+| Two-dimensional Wagner and Kussner lags on the steady influence matrix | High aspect ratio | Lift builds up faster on a low-aspect-ratio wing, so the lag is overstated |
 | Incompressible strip unsteady aerodynamics | High aspect ratio, low Mach | Compressible, low-aspect-ratio or T-tail flutter needs a doublet-lattice method |
 | Tail as a point force | Wing loads | Tail, fuselage and control-surface loads are not produced |
 | Idealised two-cover box | Trade studies | No fatigue, damage tolerance, joints, cut-outs or local effects |
@@ -438,6 +476,8 @@ Findings are raised for negative or low margins, flutter, divergence or reversal
 - Weissinger, J., The Lift Distribution of Swept-Back Wings, NACA TM 1120, 1947.
 - Goland, M., The Flutter of a Uniform Cantilever Wing, Journal of Applied Mechanics, 1945; Goland and Luke, 1948.
 - Pratt, K. G., and Walker, W. G., A Revised Gust-Load Formula, NACA Report 1206, 1954.
+- Jones, R. T., The Unsteady Lift of a Wing of Finite Aspect Ratio, NACA Report 681, 1940 (approximation of the Wagner function).
+- Sears, W. R., and Sparks, B. O., On the Reaction of an Elastic Wing to Vertical Gusts, Journal of the Aeronautical Sciences, 1941 (approximation of the Kussner function).
 - Bisplinghoff, R. L., Ashley, H., and Halfman, R. L., Aeroelasticity, 1955.
 - Hassig, H. J., An Approximate True Damping Solution of the Flutter Equation by Determinant Iteration, Journal of Aircraft, 1971 (the p-k method).
 - Katz, J., and Plotkin, A., Low-Speed Aerodynamics, 2001.

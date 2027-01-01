@@ -234,6 +234,77 @@ pub fn export_csv(res: &AnalysisResults, dir: &Path, unit_system: UnitSystem) ->
         files.push(p);
     }
 
+    if !res.gust.is_empty() {
+        s.clear();
+        let _ = writeln!(
+            s,
+            "mass_case,altitude_m,speed,veas_{v},gust_ude_{v},gradient_{l},dn_pratt,dn_dynamic,root_bending_1g_{mo},root_bending_static_increment_{mo},root_bending_dynamic_increment_{mo},root_bending_factor,root_shear_dynamic_increment_{f},root_torque_dynamic_increment_{mo}",
+            v = u.names[3],
+            l = u.names[2],
+            mo = u.names[1],
+            f = u.names[0]
+        );
+        for g in &res.gust {
+            let _ = writeln!(
+                s,
+                "{},{:.0},{},{},{},{},{},{},{},{},{},{},{},{}",
+                csv_escape(&g.mass_name),
+                g.altitude,
+                g.speed_name,
+                num(g.veas * u.speed),
+                num(g.ude * u.speed),
+                num(g.gradient * u.length),
+                num(g.dn_pratt),
+                num(g.dn_dynamic),
+                num(g.level_bending[0] * u.moment),
+                num(g.static_bending[0] * u.moment),
+                num(g.peak_bending[0] * u.moment),
+                num(g.root_bending_factor),
+                num(g.peak_shear[0] * u.force),
+                num(g.peak_torque[0] * u.moment)
+            );
+        }
+        let p = dir.join("gust_response.csv");
+        write_file(&p, &s)?;
+        files.push(p);
+
+        // Spanwise: 1 g loads, the quasi-steady increment and the largest dynamic increment.
+        s.clear();
+        let _ = writeln!(
+            s,
+            "mass_case,altitude_m,speed,station,eta,y_{l},shear_1g_{f},shear_static_increment_{f},shear_dynamic_increment_{f},bending_1g_{mo},bending_static_increment_{mo},bending_dynamic_increment_{mo},torque_1g_{mo},torque_static_increment_{mo},torque_dynamic_increment_{mo}",
+            l = u.names[2],
+            f = u.names[0],
+            mo = u.names[1]
+        );
+        for g in &res.gust {
+            for k in 0..=n {
+                let _ = writeln!(
+                    s,
+                    "{},{:.0},{},{},{:.5},{},{},{},{},{},{},{},{},{},{}",
+                    csv_escape(&g.mass_name),
+                    g.altitude,
+                    g.speed_name,
+                    k,
+                    k as f64 / n as f64,
+                    num(mesh.y_node[k] * u.length),
+                    num(g.level_shear[k] * u.force),
+                    num(g.static_shear[k] * u.force),
+                    num(g.peak_shear[k] * u.force),
+                    num(g.level_bending[k] * u.moment),
+                    num(g.static_bending[k] * u.moment),
+                    num(g.peak_bending[k] * u.moment),
+                    num(g.level_torque[k] * u.moment),
+                    num(g.static_torque[k] * u.moment),
+                    num(g.peak_torque[k] * u.moment)
+                );
+            }
+        }
+        let p = dir.join("gust_response_stations.csv");
+        write_file(&p, &s)?;
+        files.push(p);
+    }
+
     s.clear();
     let _ = writeln!(s, "severity,category,title,detail,case_id");
     for i in &res.issues {
@@ -285,6 +356,27 @@ pub fn export_json(res: &AnalysisResults, path: &Path) -> Result<(), String> {
             })
         })
         .collect();
+    // About 200 points of each history are enough to draw it; the peaks are in the increments.
+    let thin = |v: &[f64]| -> Vec<f64> { v.iter().step_by((v.len() / 200).max(1)).cloned().collect() };
+    let gust: Vec<serde_json::Value> = res
+        .gust
+        .iter()
+        .map(|g| {
+            json!({
+                "mass_case": g.mass_name, "altitude": g.altitude, "speed": g.speed_name, "veas": g.veas,
+                "gust_ude": g.ude, "gradient": g.gradient, "modes": g.modes,
+                "dn_pratt": g.dn_pratt, "dn_dynamic": g.dn_dynamic, "root_bending_factor": g.root_bending_factor,
+                "level": {"shear": g.level_shear, "bending": g.level_bending, "torque": g.level_torque},
+                "static_increment": {"shear": g.static_shear, "bending": g.static_bending, "torque": g.static_torque},
+                "dynamic_increment": {"shear": g.peak_shear, "bending": g.peak_bending, "torque": g.peak_torque},
+                "history": {
+                    "time": thin(&g.history.t), "gust_velocity_tas": thin(&g.history.gust), "dn": thin(&g.history.dn),
+                    "root_shear": thin(&g.history.root_shear), "root_bending": thin(&g.history.root_bending), "root_torque": thin(&g.history.root_torque),
+                    "tip_deflection": thin(&g.history.tip_deflection),
+                },
+            })
+        })
+        .collect();
     let issues: Vec<serde_json::Value> =
         res.issues.iter().map(|i| json!({"severity": format!("{:?}", i.severity), "category": i.category, "title": i.title, "detail": i.detail, "case_id": i.case_id})).collect();
     let doc = json!({
@@ -296,7 +388,8 @@ pub fn export_json(res: &AnalysisResults, path: &Path) -> Result<(), String> {
             "shear": "net vertical force outboard of the station, positive up",
             "bending": "about the axis normal to the elastic axis, positive tip-up",
             "torque": "about the elastic axis, positive nose-up",
-            "loads": "limit loads, right semi-wing, air plus inertia"
+            "loads": "limit loads, right semi-wing, air plus inertia",
+            "gust_response": "increments about 1 g flight; dynamic_increment is the largest value in either gust direction; history is thinned to about 200 points"
         },
         "aircraft": {
             "name": p.name, "span": p.wing.span, "reference_area": mesh.area, "mac": mesh.mac,
@@ -317,6 +410,7 @@ pub fn export_json(res: &AnalysisResults, path: &Path) -> Result<(), String> {
             "min_margin": e.min_margin, "min_margin_case": e.min_margin_case, "min_margin_mode": e.min_margin_mode,
         },
         "stability": stability,
+        "gust_response": gust,
         "issues": issues,
     });
     write_file(path, &serde_json::to_string_pretty(&doc).map_err(|e| e.to_string())?)
@@ -702,9 +796,36 @@ th{background:#eef2f6;text-align:left;padding:6px 8px;border-bottom:1px solid #c
         }
         let _ = write!(h, "</table><p class='note'>Required: no instability below {:.2} x VD. 'none' means nothing was found up to {:.1} x VD.</p>", p.criteria.aeroelastic_margin, p.settings.flutter_vmax_factor);
     }
+    if !res.gust.is_empty() {
+        h.push_str("<h2>Dynamic gust response</h2><table><tr><th>Mass case</th><th>Alt [m]</th><th>Speed</th><th>[m/s EAS]</th><th>Gust [m/s EAS]</th><th>Gradient [m]</th><th>&Delta;n Pratt</th><th>&Delta;n dynamic</th><th>Root bending, quasi-steady [kN m]</th><th>Root bending, dynamic [kN m]</th><th>Dynamic / quasi-steady</th></tr>");
+        for g in &res.gust {
+            let _ = write!(
+                h,
+                "<tr><td>{}</td><td>{:.0}</td><td>{}</td><td>{:.0}</td><td>{:.1}</td><td>{:.1}</td><td>{:.2}</td><td>{:.2}</td><td>{:.0}</td><td>{:.0}</td><td class='{}'>{}</td></tr>",
+                esc(&g.mass_name),
+                g.altitude,
+                g.speed_name,
+                g.veas,
+                g.ude,
+                g.gradient,
+                g.dn_pratt,
+                g.dn_dynamic,
+                g.static_bending[0].abs() / 1000.0,
+                g.peak_bending[0] / 1000.0,
+                if g.root_bending_factor > 1.02 { "Warning" } else { "Ok" },
+                if g.root_bending_factor.is_nan() { "-".to_string() } else { format!("{:.2}", g.root_bending_factor) }
+            );
+        }
+        h.push_str("</table><p class='note'>Increments about 1 g flight, at limit load. 'Dynamic' is the largest value while the aircraft flies through a 1 - cosine gust with the wing free to vibrate; 'quasi-steady' is the gust case of the load envelope, which uses Pratt's formula. The envelope and the margins of safety above do not include the dynamic values.</p>");
+        if let Some(g) = res.gust.iter().filter(|g| !g.root_bending_factor.is_nan()).max_by(|a, b| a.root_bending_factor.partial_cmp(&b.root_bending_factor).unwrap()) {
+            let _ = write!(h, "<p class='note'>The charts show the flight point with the largest ratio: {}, {:.0} m, {}.</p>", esc(&g.mass_name), g.altitude, g.speed_name);
+            h.push_str(&svg_chart("Root bending increment during the gust", "time [s]", "N m", &g.history.t, &[("dynamic", "#2563a8", g.history.root_bending.clone()), ("quasi-steady", "#d9480f", vec![g.static_bending[0]; g.history.t.len()])]));
+            h.push_str(&svg_chart("Bending increment along the span", "eta = y / semi-span", "N m", &eta, &[("dynamic", "#2563a8", g.peak_bending.clone()), ("quasi-steady", "#d9480f", g.static_bending.iter().map(|v| v.abs()).collect())]));
+        }
+    }
     let _ = write!(
         h,
-        "<h2>Method and limits</h2><p class='note'>Static aeroelastic trim with a {} model ({} strips) coupled to an Euler-Bernoulli bending / St Venant torsion beam along the elastic axis; Prandtl-Glauert compressibility capped at Mach {:.2}; discrete gusts by the Pratt formula with the flexible lift-curve slope; flutter by the p-k method on {} normal modes with Theodorsen strip aerodynamics. This is a preliminary-design loads model: it does not replace certification loads, transonic CFD or a detailed finite-element stress analysis. Generated by FlexLoads {} in {:.2} s.</p></body></html>",
+        "<h2>Method and limits</h2><p class='note'>Static aeroelastic trim with a {} model ({} strips) coupled to an Euler-Bernoulli bending / St Venant torsion beam along the elastic axis; Prandtl-Glauert compressibility capped at Mach {:.2}; discrete gusts by the Pratt formula with the flexible lift-curve slope, and as a time simulation of the heaving aircraft with its wing modes, Wagner and Kussner lift lags; flutter by the p-k method on {} normal modes with Theodorsen strip aerodynamics. This is a preliminary-design loads model: it does not replace certification loads, transonic CFD or a detailed finite-element stress analysis. Generated by FlexLoads {} in {:.2} s.</p></body></html>",
         if p.settings.aero == AeroMethod::VortexLattice { "vortex-lattice" } else { "strip-theory" },
         n,
         p.settings.max_mach_pg,

@@ -122,7 +122,7 @@ View > Appearance switches between the light theme and the OLED dark theme, whic
 | Point masses | Engines, stores and tip tanks: mass, span station, chordwise offset, pitch inertia |
 | Aileron | Span limits, chord fraction and design deflection |
 | Tail and fuselage | Whether a balancing surface exists and its arm (negative for a canard) |
-| Design criteria | Certification basis or custom load factors, VC, VD, MC, MD, CL limits, altitudes, gust velocities, required aeroelastic margin, which case families to generate |
+| Design criteria | Certification basis or custom load factors, VC, VD, MC, MD, CL limits, altitudes, gust velocities, the dynamic gust response and its gradient distance, required aeroelastic margin, which case families to generate |
 | Mass cases | Gross mass, wing fuel and centre of gravity for each loading; each can be switched off |
 | Mission profile | Flight segments with altitude, Mach number, mass and fuel |
 | User load cases | Your own flight points |
@@ -194,6 +194,7 @@ These are limits of the equations, not restrictions of the interface, and the pr
 | Spanwise Loads | Lift, shear, bending, torque, section CL, deflection and twist for the selected case against the envelope | Read a single case |
 | Loads Envelope | Maximum and minimum shear, bending and torque over all cases, and the bending-torque plot at a chosen station with its convex hull | Find the cases that size each station |
 | Stability | V-g and V-f curves, aileron effectiveness, and flutter, divergence and reversal boundaries against altitude | Judge aeroelastic clearance |
+| Gust Response | The aircraft flown through the design gust with the wing free to vibrate: gust, load factor and root bending against time, and shear, bending and torque along the span against the quasi-steady gust case and the static envelope | See whether the quasi-steady gust cases cover the dynamic loads |
 | Margins | Lowest margin at every station, with the governing check and case | Find and fix a strength problem |
 | Mission | The flight profile and the loads met along it | Compare in-service loads with the design corners |
 

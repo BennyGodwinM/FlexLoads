@@ -57,6 +57,8 @@ impl Script {
             Do(Action::Show(CenterTab::Stability)),
             Ribbon(RibbonTab::Analysis),
             Shot("07_stability"),
+            Do(Action::Show(CenterTab::Gust)),
+            Shot("07b_gust"),
             Do(Action::Show(CenterTab::Margins)),
             Do(Action::Select(Node::Structure)),
             Ribbon(RibbonTab::Model),

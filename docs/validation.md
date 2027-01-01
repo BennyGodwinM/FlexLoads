@@ -1,6 +1,6 @@
 # Validation
 
-Every numerical building block of FlexLoads is checked against a closed-form result or a published benchmark. The same 40 checks run in three places: Analysis > Validation Suite in the workbench, `flexloads-cli selftest` on the command line, and as an automated test when the program is built. A release is not made unless all of them pass.
+Every numerical building block of FlexLoads is checked against a closed-form result or a published benchmark. The same 44 checks run in three places: Analysis > Validation Suite in the workbench, `flexloads-cli selftest` on the command line, and as an automated test when the program is built. A release is not made unless all of them pass.
 
 This chapter lists what is checked, to what accuracy, and, just as important, what is not.
 
@@ -46,6 +46,8 @@ The reference at aspect ratio 6 is a value between the lifting-line and lifting-
 | Trim: wing lift plus tail load equals load factor times weight | Equilibrium | exact to rounding |
 | Root shear equals lift minus inertia of the semi-wing | Equilibrium | exact to rounding |
 | An aft-swept wing has a lower flexible than rigid lift-curve slope | Sign of the bend-twist coupling | pass or fail |
+| Gust factor of the rigid aircraft in the gust simulation, at mass ratios 15, 40 and 120 | Pratt and Walker's `0.88 mu / (5.3 + mu)`, itself a curve fit | -1.4, -0.8 and -0.5 % |
+| Wing lift at the end of a long sharp-edged gust on an aircraft too heavy to move | Static aeroelastic solution of the same wing | -0.05 % |
 
 ### The Goland wing
 
@@ -75,7 +77,7 @@ The Goland wing is the standard flutter benchmark: a uniform, unswept cantilever
 
 ## 8. Thrust allocation and planform
 
-These are unit tests of the build, not part of the 40. They include three for the worked examples: the turboprop reproduces the published wing area, the helicopter blade reproduces the published Lock number and first flap frequency, and the hexacopter layout has the published wheelbase.
+These are unit tests of the build, not part of the 44. They include three for the worked examples: the turboprop reproduces the published wing area, the helicopter blade reproduces the published Lock number and first flap frequency, and the hexacopter layout has the published wheelbase.
 
 | Check | Expected |
 | --- | --- |
@@ -98,6 +100,7 @@ The honest status of each part of the program:
 | Divergence and flutter | Verified on the Goland wing with strip theory. Not verified against a swept or tapered flutter benchmark, nor against flight or tunnel data |
 | Static aeroelastic trim and loads | Equilibrium verified exactly. The load distribution of a flexible swept wing has not been compared with a higher-order code or with test |
 | V-n diagrams and gust formula | Implemented from the published formulas; checked by inspection, no independent benchmark |
+| Dynamic gust response | Rigid aircraft verified against Pratt's gust factor and against an independent convolution solution of the same equation; the slow limit verified against the static solution. The response of the flexible wing has not been compared with another dynamic loads code or with flight data |
 | Margins of safety | Textbook formulas; no comparison with a detailed stress analysis |
 | Rotating blade modes | Verified against exact results |
 | Hover thrust and power | Verified against an independent evaluation of the same theory. Not compared with measured rotor performance |

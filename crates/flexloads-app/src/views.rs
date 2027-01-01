@@ -174,6 +174,7 @@ impl App {
                 (CenterTab::Spanwise, icon::LAYERS, "Spanwise Loads".to_string()),
                 (CenterTab::Envelope, icon::ENVELOPE, "Loads Envelope".to_string()),
                 (CenterTab::Stability, icon::FLUTTER, "Stability".to_string()),
+                (CenterTab::Gust, icon::DIAGNOSTIC, "Gust Response".to_string()),
                 (CenterTab::Margins, icon::MARGIN, "Margins".to_string()),
                 (CenterTab::Mission, icon::MISSION, "Mission".to_string()),
                 (CenterTab::Learn, icon::LEARN, "Learn".to_string()),
@@ -194,6 +195,7 @@ impl App {
                     CenterTab::Spanwise => self.page_spanwise(ui),
                     CenterTab::Envelope => self.page_envelope(ui),
                     CenterTab::Stability => self.page_stability(ui),
+                    CenterTab::Gust => self.page_gust(ui),
                     CenterTab::Margins => self.page_margins(ui),
                     CenterTab::Mission => self.page_mission(ui),
                     CenterTab::Learn => self.page_learn(ui),
@@ -608,6 +610,82 @@ impl App {
                         }
                     });
                 }
+            }
+        });
+    }
+
+    // -----------------------------------------------------------------------------------------
+    fn page_gust(&mut self, ui: &mut Ui) {
+        let page = Page::new(ui);
+        let Some(res) = self.results_or_hint(ui) else { return };
+        let th = self.th;
+        if res.gust.is_empty() {
+            ui.label("The dynamic gust response was not run. Switch it on under Design Criteria > Gusts.");
+            return;
+        }
+        self.gust_index = self.gust_index.min(res.gust.len() - 1);
+        let label = |i: usize| format!("{}  -  {:.0} m  -  {}", res.gust[i].mass_name, res.gust[i].altitude, res.gust[i].speed_name);
+        ui.horizontal_wrapped(|ui| {
+            ui.label("Mass case, altitude and speed");
+            egui::ComboBox::from_id_salt("gust_pick").width(300.0).selected_text(label(self.gust_index)).show_ui(ui, |ui| {
+                for i in 0..res.gust.len() {
+                    ui.selectable_value(&mut self.gust_index, i, label(i));
+                }
+            });
+            let g = &res.gust[self.gust_index];
+            let f = g.root_bending_factor;
+            chip(ui, &th, th.info, "Gust", format!("{:.1} m/s EAS over {:.1} m, flown at {:.0} m/s EAS", g.ude, g.gradient, g.veas));
+            chip(ui, &th, th.info, "Load factor increment", format!("{:.2} dynamic, {:.2} Pratt", g.dn_dynamic, g.dn_pratt));
+            chip(ui, &th, if f > 1.02 { th.warn } else { th.ok }, "Root bending, dynamic / quasi-steady", if f.is_nan() { "-".to_string() } else { format!("{:.2}", f) });
+        });
+        let g = &res.gust[self.gust_index];
+        let h = &g.history;
+        let env = &res.envelope;
+        let yn = res.mesh().y_node.clone();
+        let kn = |v: &[f64]| v.iter().map(|x| x / 1000.0).collect::<Vec<f64>>();
+        let titles = [
+            "Gust velocity at the wing [m/s, true]",
+            "Load factor increment at the fuselage",
+            "Root bending increment [kN m]",
+            "Shear along the span [kN]",
+            "Bending along the span [kN m]",
+            "Torque along the span [kN m]",
+        ];
+        let area = page.rest(ui);
+        cells(ui, &th, 3, &titles, area, |ui, i, size| match i {
+            0 => {
+                plot("gust_u", "Time [s]", "Gust velocity", size).link_axis("gust_t", true, false).show(ui, |pu| {
+                    pu.line(Line::new(pts(h.t.clone(), h.gust.clone())).color(SERIES[1]).width(2.0_f32).name("Gust"));
+                });
+            }
+            1 => {
+                plot("gust_dn", "Time [s]", "Load factor increment", size).link_axis("gust_t", true, false).show(ui, |pu| {
+                    pu.line(Line::new(pts(h.t.clone(), h.dn.clone())).color(SERIES[0]).width(2.0_f32).name("Dynamic"));
+                    pu.hline(HLine::new(g.dn_pratt).color(SERIES[3]).style(LineStyle::dashed_loose()).name("Pratt (quasi-steady case)"));
+                });
+            }
+            2 => {
+                plot("gust_mb", "Time [s]", "Bending [kN m]", size).link_axis("gust_t", true, false).show(ui, |pu| {
+                    pu.line(Line::new(pts(h.t.clone(), kn(&h.root_bending))).color(SERIES[0]).width(2.0_f32).name("Dynamic"));
+                    pu.hline(HLine::new(g.static_bending[0] / 1000.0).color(SERIES[3]).style(LineStyle::dashed_loose()).name("Quasi-steady case"));
+                });
+            }
+            _ => {
+                let (id, unit, level, stat, peak, hi, lo) = match i {
+                    3 => ("gust_sy", "Shear [kN]", &g.level_shear, &g.static_shear, &g.peak_shear, &env.max_shear, &env.min_shear),
+                    4 => ("gust_my", "Bending [kN m]", &g.level_bending, &g.static_bending, &g.peak_bending, &env.max_bending, &env.min_bending),
+                    _ => ("gust_ty", "Torque [kN m]", &g.level_torque, &g.static_torque, &g.peak_torque, &env.max_torque, &env.min_torque),
+                };
+                let sum = |sign: f64, inc: &[f64]| level.iter().zip(inc).map(|(a, b)| (a + sign * b) / 1000.0).collect::<Vec<f64>>();
+                plot(id, "Spanwise station y [m]", unit, size).show(ui, |pu| {
+                    pu.line(Line::new(pts(yn.clone(), kn(hi))).color(th.muted).width(1.4_f32).name("Static envelope"));
+                    pu.line(Line::new(pts(yn.clone(), kn(lo))).color(th.muted).width(1.4_f32));
+                    pu.line(Line::new(pts(yn.clone(), kn(level))).color(SERIES[7]).width(1.4_f32).name("1 g flight"));
+                    pu.line(Line::new(pts(yn.clone(), sum(1.0, stat))).color(SERIES[3]).width(1.6_f32).style(LineStyle::dashed_loose()).name("1 g + quasi-steady gust"));
+                    pu.line(Line::new(pts(yn.clone(), sum(-1.0, stat))).color(SERIES[3]).width(1.6_f32).style(LineStyle::dashed_loose()));
+                    pu.line(Line::new(pts(yn.clone(), sum(1.0, peak))).color(SERIES[0]).width(2.2_f32).name("1 g + dynamic gust"));
+                    pu.line(Line::new(pts(yn.clone(), sum(-1.0, peak))).color(SERIES[0]).width(2.2_f32));
+                });
             }
         });
     }

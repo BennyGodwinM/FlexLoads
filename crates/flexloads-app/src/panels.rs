@@ -224,6 +224,7 @@ impl App {
                         (icon::LAYERS, "Spanwise loads", format!("{} cases", res.cases.len()), CenterTab::Spanwise),
                         (icon::ENVELOPE, "Loads envelope", String::new(), CenterTab::Envelope),
                         (icon::FLUTTER, "Aeroelastic stability", format!("{}", res.stability.len()), CenterTab::Stability),
+                        (icon::DIAGNOSTIC, "Gust response", format!("{}", res.gust.len()), CenterTab::Gust),
                         (icon::MARGIN, "Margins of safety", String::new(), CenterTab::Margins),
                         (icon::MISSION, "Mission loads", String::new(), CenterTab::Mission),
                     ];
@@ -616,6 +617,8 @@ impl App {
             g.num("Ude at VB", &mut c.gust_vb, 1.0, "m/s EAS", 2, "Sea-level derived gust velocity (66 ft/s = 20.1 m/s); reduced with altitude");
             g.num("Ude at VC", &mut c.gust_vc, 1.0, "m/s EAS", 2, "50 ft/s = 15.2 m/s");
             g.num("Ude at VD", &mut c.gust_vd, 1.0, "m/s EAS", 2, "25 ft/s = 7.6 m/s");
+            g.check("Dynamic gust response", &mut c.include_dynamic_gust, "Flies the same gusts in time with the wing free to vibrate, and compares the loads with the quasi-steady cases");
+            g.num("Gust gradient", &mut c.gust_gradient_chords, 1.0, "chords", 1, "Distance over which the gust builds up, in mean aerodynamic chords. Pratt's formula is built on 12.5");
         });
         theme::section(ui, &th, "Generated case families");
         changed |= grid(ui, &th, "g_crit_fam", |g| {
@@ -903,6 +906,7 @@ impl App {
                     }
                     self.center = match issue.category.as_str() {
                         "Flutter" | "Divergence" | "Aileron reversal" => CenterTab::Stability,
+                        "Gust response" => CenterTab::Gust,
                         "Strength" => CenterTab::Margins,
                         "Envelope" if res.rotor.is_some() => CenterTab::RotorPerf,
                         "Envelope" => CenterTab::Vn,
