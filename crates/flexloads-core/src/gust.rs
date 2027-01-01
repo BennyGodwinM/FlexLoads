@@ -51,11 +51,26 @@ pub struct GustOptions {
     pub lag_semi_chord: Option<f64>,
     /// Span fractions at which the deflection and bending histories are kept.
     pub probes: Vec<f64>,
+    /// Time steps per gust length and per period of the highest mode kept.
+    pub steps_per_gust: f64,
+    pub steps_per_period: f64,
+    /// Periods of the first mode followed after the gust has passed.
+    pub ring_periods: f64,
+    pub min_steps: usize,
 }
 
 impl Default for GustOptions {
     fn default() -> Self {
-        GustOptions { wagner: WAGNER.to_vec(), kussner: KUSSNER.to_vec(), lag_semi_chord: None, probes: Vec::new() }
+        GustOptions { wagner: WAGNER.to_vec(), kussner: KUSSNER.to_vec(), lag_semi_chord: None, probes: Vec::new(), steps_per_gust: 240.0, steps_per_period: 24.0, ring_periods: 2.5, min_steps: 200 }
+    }
+}
+
+impl GustOptions {
+    /// Coarser time stepping for the sweep of gust lengths, where only the peaks are kept.
+    /// The trapezoidal rule is stable at any step; at these values the peak loads move by
+    /// well under 1 %.
+    pub fn sweep() -> Self {
+        GustOptions { steps_per_gust: 60.0, steps_per_period: 16.0, ring_periods: 1.25, min_steps: 100, ..Default::default() }
     }
 }
 
@@ -253,8 +268,8 @@ pub fn simulate_with(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, 
     let (t_end, mut dt) = match shape {
         GustShape::OneMinusCosine { gradient } => {
             let tg = 2.0 * gradient / v;
-            let ring = if nm > 0 { 2.5 * period(0) } else { 0.0 };
-            (tg + tau_max + ring.max(0.5 * tg), tg / 240.0)
+            let ring = if nm > 0 { opt.ring_periods * period(0) } else { 0.0 };
+            (tg + tau_max + ring.max(0.5 * tg), tg / opt.steps_per_gust)
         }
         GustShape::Step { duration } => (duration, duration / 2000.0),
     };
@@ -262,9 +277,9 @@ pub fn simulate_with(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, 
         return Err("The gust has no length.".into());
     }
     if nm > 0 {
-        dt = dt.min(period(nm - 1) / 24.0);
+        dt = dt.min(period(nm - 1) / opt.steps_per_period);
     }
-    let steps = ((t_end / dt).ceil() as usize).clamp(200, 6000);
+    let steps = ((t_end / dt).ceil() as usize).clamp(opt.min_steps.max(2), 6000);
     let dt = t_end / steps as f64;
 
     // Trapezoidal rule as one propagation matrix: exact for the stability of every mode.
@@ -478,6 +493,8 @@ pub struct GustPoint {
     /// Dynamic over quasi-steady increment of root bending; NaN when the static increment is zero.
     pub root_bending_factor: f64,
     pub history: GustHistory,
+    /// The sweep of gust lengths of 25.341(a), when it is switched on.
+    pub tuned: Option<TunedGust>,
 }
 
 impl GustPoint {
@@ -488,12 +505,17 @@ impl GustPoint {
 }
 
 /// One flight point: flies the 1 - cosine gust and solves the matching quasi-steady cases.
+/// With `tuned`, the family of gust lengths of 25.341(a) is flown as well.
 #[allow(clippy::too_many_arguments)]
-pub fn assess(s: &AeroelasticSolver, mass_name: &str, fp: &FlightPoint, cg_frac: f64, speed_name: &str, ude: f64, dn_pratt: f64, gradient_chords: f64) -> Result<GustPoint, String> {
+pub fn assess(s: &AeroelasticSolver, mass_name: &str, fp: &FlightPoint, cg_frac: f64, speed_name: &str, ude: f64, dn_pratt: f64, gradient_chords: f64, tuned: Option<&TunedCriteria>) -> Result<GustPoint, String> {
     let (rho, _) = isa(fp.altitude);
     let gradient = gradient_chords.max(1.0) * s.mesh.mac;
     let modes = s.p.settings.modes;
     let history = simulate(s, fp, GustShape::OneMinusCosine { gradient }, ude * (RHO0 / rho).sqrt(), modes)?;
+    let tuned = match tuned {
+        Some(tc) => Some(tuned_gust(s, fp, speed_name == "VD", tc, modes)?),
+        None => None,
+    };
     let case = |nz: f64| {
         s.solve(&LoadCase { id: 0, label: String::new(), case_type: CaseType::Gust, mass_name: mass_name.to_string(), gross_mass: fp.gross_mass, wing_fuel: fp.wing_fuel, cg_frac, altitude: fp.altitude, veas: fp.veas, nz, aileron_deg: 0.0, gust_ude: 0.0 })
     };
@@ -525,7 +547,106 @@ pub fn assess(s: &AeroelasticSolver, mass_name: &str, fp: &FlightPoint, cg_frac:
         level_bending: level.bending,
         level_torque: level.torque,
         history,
+        tuned,
     })
+}
+
+/// Shortest and longest gradient distance of the tuned discrete gust, 30 ft and 350 ft [m].
+pub const TUNED_GRADIENT_RANGE: (f64, f64) = (30.0 * 0.3048, 350.0 * 0.3048);
+/// Gust lengths flown in the sweep, spaced evenly in the logarithm of the length.
+pub const TUNED_GRADIENTS: usize = 12;
+
+/// Reference gust velocity of 14 CFR 25.341(a)(5) between VB and VC, EAS [m/s]: 56 ft/s at sea
+/// level, 44 ft/s at 15 000 ft and 20.86 ft/s at 60 000 ft, linear in between. At VD it is half.
+pub fn reference_gust_velocity(altitude: f64) -> f64 {
+    let ft = (altitude / 0.3048).max(0.0);
+    let fps = if ft <= 15000.0 { 56.0 - 12.0 * ft / 15000.0 } else { (44.0 - 23.14 * (ft - 15000.0) / 45000.0).max(20.86) };
+    fps * 0.3048
+}
+
+/// Flight profile alleviation factor of 25.341(a)(6): the sea-level value from the maximum
+/// operating altitude and the weight ratios, rising linearly to 1 at that altitude.
+pub fn flight_profile_factor(altitude: f64, max_operating_altitude: f64, mlw_ratio: f64, mzfw_ratio: f64) -> f64 {
+    let zmo = max_operating_altitude.max(0.0);
+    let fgz = 1.0 - zmo / 0.3048 / 250000.0;
+    let fgm = (mzfw_ratio.clamp(0.0, 1.0) * (PI * mlw_ratio.clamp(0.0, 1.0) / 4.0).tan()).sqrt();
+    let sea = (0.5 * (fgz + fgm)).clamp(0.0, 1.0);
+    if zmo <= 0.0 {
+        return sea;
+    }
+    sea + (1.0 - sea) * (altitude / zmo).clamp(0.0, 1.0)
+}
+
+/// Design gust velocity of 25.341(a)(4) for the gradient distance `gradient` [m], EAS.
+pub fn design_gust_velocity(u_ref: f64, fg: f64, gradient: f64) -> f64 {
+    u_ref * fg * (gradient / TUNED_GRADIENT_RANGE.1).powf(1.0 / 6.0)
+}
+
+/// What the tuned discrete gust needs besides the flight point.
+#[derive(Clone, Copy, Debug)]
+pub struct TunedCriteria {
+    pub max_operating_altitude: f64,
+    /// Maximum landing weight over maximum take-off weight.
+    pub mlw_ratio: f64,
+    /// Maximum zero-fuel weight over maximum take-off weight.
+    pub mzfw_ratio: f64,
+}
+
+/// The sweep of gust lengths of 14 CFR / CS 25.341(a) at one flight point. Increments about
+/// 1 g flight; each peak is the largest value in either direction of gust.
+#[derive(Clone, Debug, Default)]
+pub struct TunedGust {
+    /// Reference gust velocity at this altitude and speed, EAS [m/s].
+    pub u_ref: f64,
+    /// Flight profile alleviation factor.
+    pub fg: f64,
+    /// Gradient distances H [m] and the design gust velocity of each, EAS [m/s].
+    pub gradients: Vec<f64>,
+    pub u_ds: Vec<f64>,
+    /// Per gradient: peak load factor increment and peak root loads.
+    pub dn: Vec<f64>,
+    pub root_shear: Vec<f64>,
+    pub root_bending: Vec<f64>,
+    pub root_torque: Vec<f64>,
+    /// Per node: largest increment over all gradients.
+    pub peak_shear: Vec<f64>,
+    pub peak_bending: Vec<f64>,
+    pub peak_torque: Vec<f64>,
+    /// Index of the gradient with the largest root bending, shear and torque.
+    pub critical_bending: usize,
+    pub critical_shear: usize,
+    pub critical_torque: usize,
+}
+
+/// Flies the family of 1 - cosine gusts from 30 ft to 350 ft gradient distance.
+pub fn tuned_gust(s: &AeroelasticSolver, fp: &FlightPoint, at_vd: bool, tc: &TunedCriteria, n_modes: usize) -> Result<TunedGust, String> {
+    let (rho, _) = isa(fp.altitude);
+    let u_ref = reference_gust_velocity(fp.altitude) * if at_vd { 0.5 } else { 1.0 };
+    let fg = flight_profile_factor(fp.altitude, tc.max_operating_altitude, tc.mlw_ratio, tc.mzfw_ratio);
+    let nn = s.mesh.n + 1;
+    let mut t = TunedGust { u_ref, fg, peak_shear: vec![0.0; nn], peak_bending: vec![0.0; nn], peak_torque: vec![0.0; nn], ..Default::default() };
+    let (lo, hi) = TUNED_GRADIENT_RANGE;
+    for i in 0..TUNED_GRADIENTS {
+        let gradient = lo * (hi / lo).powf(i as f64 / (TUNED_GRADIENTS - 1) as f64);
+        let u_ds = design_gust_velocity(u_ref, fg, gradient);
+        let h = simulate_with(s, fp, GustShape::OneMinusCosine { gradient }, u_ds * (RHO0 / rho).sqrt(), n_modes, &GustOptions::sweep())?;
+        for (peak, max, min) in [(&mut t.peak_shear, &h.max_shear, &h.min_shear), (&mut t.peak_bending, &h.max_bending, &h.min_bending), (&mut t.peak_torque, &h.max_torque, &h.min_torque)] {
+            for k in 0..nn {
+                peak[k] = peak[k].max(max[k]).max(-min[k]);
+            }
+        }
+        t.gradients.push(gradient);
+        t.u_ds.push(u_ds);
+        t.dn.push(h.max_dn.max(-h.min_dn));
+        t.root_shear.push(h.max_shear[0].max(-h.min_shear[0]));
+        t.root_bending.push(h.max_bending[0].max(-h.min_bending[0]));
+        t.root_torque.push(h.max_torque[0].max(-h.min_torque[0]));
+    }
+    let arg_max = |v: &[f64]| (0..v.len()).max_by(|a, b| v[*a].total_cmp(&v[*b])).unwrap_or(0);
+    t.critical_bending = arg_max(&t.root_bending);
+    t.critical_shear = arg_max(&t.root_shear);
+    t.critical_torque = arg_max(&t.root_torque);
+    Ok(t)
 }
 
 /// Pratt's gust alleviation factor for the mass ratio `mu`.
@@ -645,7 +766,7 @@ pub fn houbolt_response() -> Result<(Vec<f64>, Vec<Vec<f64>>, Vec<f64>), String>
     let mass = s.mass(0.0);
     // The whole half-aircraft is in the six weights; the fuselage itself gets a token mass.
     let fp = FlightPoint { gross_mass: 2.0 * (mass.semi_wing_mass + 0.5), wing_fuel: 0.0, altitude: 0.0, veas: 3700.0 * 0.0254 };
-    let opt = GustOptions { wagner: vec![(0.361, 0.381)], kussner: vec![(0.5, 0.13), (0.5, 1.0)], lag_semi_chord: Some(77.0 * 0.0254), probes: HOUBOLT_STATIONS.iter().cloned().chain([0.08, 0.10]).collect() };
+    let opt = GustOptions { wagner: vec![(0.361, 0.381)], kussner: vec![(0.5, 0.13), (0.5, 1.0)], lag_semi_chord: Some(77.0 * 0.0254), probes: HOUBOLT_STATIONS.iter().cloned().chain([0.08, 0.10]).collect(), ..Default::default() };
     let h = simulate_with(&s, &fp, GustShape::Step { duration: 0.18 }, 120.0 * 0.0254, p.settings.modes, &opt)?;
     // Station 0 lies midway between two nodes of the 50-strip mesh.
     let to_lb_in = 1.0 / (0.45359237 * G0 * 0.0254);
@@ -734,6 +855,8 @@ mod tests {
             );
             assert!(g.root_bending_factor > 0.3 && g.root_bending_factor < 3.0);
             assert!(g.dn_dynamic > 0.0 && g.peak_bending.iter().all(|v| v.is_finite()));
+            let t = g.tuned.as_ref().expect("the template switches the gust-length sweep on");
+            assert!(t.fg > 0.5 && t.fg <= 1.0 && t.root_bending.iter().all(|v| v.is_finite() && *v > 0.0));
         }
         for i in res.issues.iter().filter(|i| i.category == "Gust response") {
             println!("[{:?}] {}\n    {}", i.severity, i.title, i.detail);
@@ -786,6 +909,54 @@ mod tests {
         let own = simulate_with(&s, &fp, GustShape::Step { duration: 0.18 }, 120.0 * 0.0254, 6, &GustOptions { probes: vec![0.92, 0.08, 0.10], ..Default::default() }).unwrap();
         let own_peak = own.probes[1].bending.iter().zip(&own.probes[2].bending).map(|(a, b)| 0.5 * (a + b)).fold(0.0, f64::max) / (0.45359237 * G0 * 0.0254);
         println!("with the analysis's own lift functions: outer-wing deflection {:.3} in after 0.18 s, peak M0 {:.0} lb in", own.probes[0].deflection.last().unwrap() / 0.0254, own_peak);
+    }
+
+    /// The formulas of 14 CFR 25.341(a)(4) to (6), against values worked by hand.
+    #[test]
+    fn tuned_gust_velocities_follow_the_rule() {
+        let ft = 0.3048;
+        assert!((reference_gust_velocity(0.0) / ft - 56.0).abs() < 1e-9);
+        assert!((reference_gust_velocity(15000.0 * ft) / ft - 44.0).abs() < 1e-9);
+        assert!((reference_gust_velocity(50000.0 * ft) / ft - 26.0).abs() < 0.01);
+        assert!((reference_gust_velocity(60000.0 * ft) / ft - 20.86).abs() < 1e-9);
+        // Zmo 40 000 ft, R1 0.8, R2 0.75: Fgz 0.84, Fgm sqrt(0.75 tan(pi/5)) = 0.73818.
+        let fg = flight_profile_factor(0.0, 40000.0 * ft, 0.8, 0.75);
+        assert!((fg - 0.78909).abs() < 1e-5, "{}", fg);
+        assert!((flight_profile_factor(40000.0 * ft, 40000.0 * ft, 0.8, 0.75) - 1.0).abs() < 1e-12);
+        assert!((flight_profile_factor(20000.0 * ft, 40000.0 * ft, 0.8, 0.75) - 0.5 * (1.0 + fg)).abs() < 1e-12);
+        assert!((design_gust_velocity(56.0, fg, 350.0 * ft) - 56.0 * fg).abs() < 1e-9);
+        assert!((design_gust_velocity(56.0, fg, 30.0 * ft) - 29.342).abs() < 2e-3, "{}", design_gust_velocity(56.0, fg, 30.0 * ft));
+    }
+
+    /// The sweep covers 30 ft to 350 ft, and each entry is the gust flown on its own.
+    #[test]
+    fn tuned_gust_sweep_is_the_single_gusts() {
+        let p = regional_transport();
+        let s = AeroelasticSolver::new(&p).unwrap();
+        let fp = FlightPoint { gross_mass: 38000.0, wing_fuel: 6000.0, altitude: 3000.0, veas: 150.0 };
+        let tc = TunedCriteria { max_operating_altitude: 11000.0, mlw_ratio: 0.93, mzfw_ratio: 0.87 };
+        let start = std::time::Instant::now();
+        let t = tuned_gust(&s, &fp, false, &tc, p.settings.modes).unwrap();
+        println!("sweep of {} gusts in {:.3} s; u_ref {:.2} m/s, Fg {:.3}", t.gradients.len(), start.elapsed().as_secs_f64(), t.u_ref, t.fg);
+        for i in 0..t.gradients.len() {
+            println!("H {:6.1} m  Uds {:5.2} m/s  dn {:.3}  root bending {:9.0}  shear {:8.0}  torque {:8.0}", t.gradients[i], t.u_ds[i], t.dn[i], t.root_bending[i], t.root_shear[i], t.root_torque[i]);
+        }
+        assert_eq!(t.gradients.len(), TUNED_GRADIENTS);
+        assert!((t.gradients[0] - 9.144).abs() < 1e-9 && (t.gradients[TUNED_GRADIENTS - 1] - 106.68).abs() < 1e-9);
+        let i = t.critical_bending;
+        let (rho, _) = isa(fp.altitude);
+        // Every entry against the same gust flown with the fine time step of the single gust.
+        let mut worst: f64 = 0.0;
+        for j in 0..t.gradients.len() {
+            let h = simulate(&s, &fp, GustShape::OneMinusCosine { gradient: t.gradients[j] }, t.u_ds[j] * (RHO0 / rho).sqrt(), p.settings.modes).unwrap();
+            for (fine, coarse) in [(h.max_bending[0].max(-h.min_bending[0]), t.root_bending[j]), (h.max_shear[0].max(-h.min_shear[0]), t.root_shear[j]), (h.max_torque[0].max(-h.min_torque[0]), t.root_torque[j]), (h.max_dn.max(-h.min_dn), t.dn[j])] {
+                worst = worst.max((coarse / fine - 1.0).abs());
+            }
+        }
+        println!("largest difference between the sweep and the fine time step: {:.3} %", 100.0 * worst);
+        assert!(worst < 0.01);
+        assert!((t.peak_bending[0] / t.root_bending[i] - 1.0).abs() < 1e-12);
+        assert!(t.root_bending.iter().all(|m| *m > 0.0 && m.is_finite()));
     }
 
     #[test]

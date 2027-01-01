@@ -39,6 +39,14 @@ Pratt's formula treats the aircraft as rigid. The dynamic gust response flies th
 
 The result stands next to the quasi-steady gust case. It does **not** add load cases: the envelope, the margins and the NASTRAN deck are still built from the quasi-steady cases. A finding tells you when the dynamic loads exceed the envelope. Switch the simulation off under Design criteria > Gusts if you do not need it.
 
+## Tuned gust lengths
+
+Current transport rules (14 CFR 25.341 and CS 25.341) do not fix the length of the gust. They ask for gusts with gradient distances from 30 ft to 350 ft and for the length that gives the largest value of each load. Switch **Tuned gust lengths** on under Design criteria > Gusts to fly this family: twelve gusts at every gust speed, each with the design gust velocity the rule gives for its length and altitude.
+
+Two ratios lower the gust velocity at low altitude: maximum landing weight and maximum zero-fuel weight, each divided by maximum take-off weight. Leave them at 1 if you do not know them; that gives the highest gust velocity.
+
+Read the result with one caution. The aircraft in the simulation heaves but does not pitch. A real aircraft pitches into a long gust, which relieves it, so the loads of the long gusts are likely too high. Like the dynamic gust response, the sweep adds no load cases and does not change the envelope or the margins.
+
 ## Mission cases
 
 Each mission segment adds five flight-point cases at its own weight, fuel, Mach number and altitude: 1 g, design gust up and down, and limit manoeuvre up and down. They show the loads the aircraft actually meets along a flight, next to the corner cases of the design envelope.

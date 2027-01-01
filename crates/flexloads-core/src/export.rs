@@ -272,7 +272,7 @@ pub fn export_csv(res: &AnalysisResults, dir: &Path, unit_system: UnitSystem) ->
         s.clear();
         let _ = writeln!(
             s,
-            "mass_case,altitude_m,speed,station,eta,y_{l},shear_1g_{f},shear_static_increment_{f},shear_dynamic_increment_{f},bending_1g_{mo},bending_static_increment_{mo},bending_dynamic_increment_{mo},torque_1g_{mo},torque_static_increment_{mo},torque_dynamic_increment_{mo}",
+            "mass_case,altitude_m,speed,station,eta,y_{l},shear_1g_{f},shear_static_increment_{f},shear_dynamic_increment_{f},bending_1g_{mo},bending_static_increment_{mo},bending_dynamic_increment_{mo},torque_1g_{mo},torque_static_increment_{mo},torque_dynamic_increment_{mo},shear_tuned_increment_{f},bending_tuned_increment_{mo},torque_tuned_increment_{mo}",
             l = u.names[2],
             f = u.names[0],
             mo = u.names[1]
@@ -281,7 +281,7 @@ pub fn export_csv(res: &AnalysisResults, dir: &Path, unit_system: UnitSystem) ->
             for k in 0..=n {
                 let _ = writeln!(
                     s,
-                    "{},{:.0},{},{},{:.5},{},{},{},{},{},{},{},{},{},{}",
+                    "{},{:.0},{},{},{:.5},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                     csv_escape(&g.mass_name),
                     g.altitude,
                     g.speed_name,
@@ -296,13 +296,55 @@ pub fn export_csv(res: &AnalysisResults, dir: &Path, unit_system: UnitSystem) ->
                     num(g.peak_bending[k] * u.moment),
                     num(g.level_torque[k] * u.moment),
                     num(g.static_torque[k] * u.moment),
-                    num(g.peak_torque[k] * u.moment)
+                    num(g.peak_torque[k] * u.moment),
+                    g.tuned.as_ref().map(|t| num(t.peak_shear[k] * u.force)).unwrap_or_default(),
+                    g.tuned.as_ref().map(|t| num(t.peak_bending[k] * u.moment)).unwrap_or_default(),
+                    g.tuned.as_ref().map(|t| num(t.peak_torque[k] * u.moment)).unwrap_or_default()
                 );
             }
         }
         let p = dir.join("gust_response_stations.csv");
         write_file(&p, &s)?;
         files.push(p);
+
+        // Tuned discrete gusts: one row for each gust length flown at each flight point.
+        if res.gust.iter().any(|g| g.tuned.is_some()) {
+            s.clear();
+            let _ = writeln!(
+                s,
+                "mass_case,altitude_m,speed,veas_{v},reference_gust_{v},flight_profile_factor,gradient_{l},design_gust_{v},dn,root_shear_increment_{f},root_bending_increment_{mo},root_torque_increment_{mo},critical_for",
+                v = u.names[3],
+                l = u.names[2],
+                mo = u.names[1],
+                f = u.names[0]
+            );
+            for g in &res.gust {
+                let Some(t) = &g.tuned else { continue };
+                for i in 0..t.gradients.len() {
+                    let critical: Vec<&str> = [("bending", t.critical_bending), ("shear", t.critical_shear), ("torque", t.critical_torque)].iter().filter(|c| c.1 == i).map(|c| c.0).collect();
+                    let _ = writeln!(
+                        s,
+                        "{},{:.0},{},{},{},{},{},{},{},{},{},{},{}",
+                        csv_escape(&g.mass_name),
+                        g.altitude,
+                        g.speed_name,
+                        num(g.veas * u.speed),
+                        num(t.u_ref * u.speed),
+                        num(t.fg),
+                        num(t.gradients[i] * u.length),
+                        num(t.u_ds[i] * u.speed),
+                        num(t.dn[i]),
+                        num(t.root_shear[i] * u.force),
+                        num(t.root_bending[i] * u.moment),
+                        num(t.root_torque[i] * u.moment),
+                        critical.join(" ")
+                    );
+                }
+            }
+            let p = dir.join("gust_tuned.csv");
+            write_file(&p, &s)?;
+            files.push(p);
+        }
     }
 
     s.clear();
@@ -374,6 +416,13 @@ pub fn export_json(res: &AnalysisResults, path: &Path) -> Result<(), String> {
                     "root_shear": thin(&g.history.root_shear), "root_bending": thin(&g.history.root_bending), "root_torque": thin(&g.history.root_torque),
                     "tip_deflection": thin(&g.history.tip_deflection),
                 },
+                "tuned_gust": g.tuned.as_ref().map(|t| json!({
+                    "reference_gust": t.u_ref, "flight_profile_factor": t.fg,
+                    "gradient": t.gradients, "design_gust": t.u_ds, "dn": t.dn,
+                    "root_shear": t.root_shear, "root_bending": t.root_bending, "root_torque": t.root_torque,
+                    "critical_gradient": {"bending": t.gradients[t.critical_bending], "shear": t.gradients[t.critical_shear], "torque": t.gradients[t.critical_torque]},
+                    "increment": {"shear": t.peak_shear, "bending": t.peak_bending, "torque": t.peak_torque},
+                })),
             })
         })
         .collect();
@@ -389,7 +438,7 @@ pub fn export_json(res: &AnalysisResults, path: &Path) -> Result<(), String> {
             "bending": "about the axis normal to the elastic axis, positive tip-up",
             "torque": "about the elastic axis, positive nose-up",
             "loads": "limit loads, right semi-wing, air plus inertia",
-            "gust_response": "increments about 1 g flight; dynamic_increment is the largest value in either gust direction; history is thinned to about 200 points"
+            "gust_response": "increments about 1 g flight; dynamic_increment is the largest value in either gust direction; history is thinned to about 200 points; tuned_gust is the sweep of gust lengths of 14 CFR / CS 25.341(a), null when switched off, with one entry per gradient distance and the largest increment over all of them at each station"
         },
         "aircraft": {
             "name": p.name, "span": p.wing.span, "reference_area": mesh.area, "mac": mesh.mac,
@@ -821,6 +870,42 @@ th{background:#eef2f6;text-align:left;padding:6px 8px;border-bottom:1px solid #c
             let _ = write!(h, "<p class='note'>The charts show the flight point with the largest ratio: {}, {:.0} m, {}.</p>", esc(&g.mass_name), g.altitude, g.speed_name);
             h.push_str(&svg_chart("Root bending increment during the gust", "time [s]", "N m", &g.history.t, &[("dynamic", "#2563a8", g.history.root_bending.clone()), ("quasi-steady", "#d9480f", vec![g.static_bending[0]; g.history.t.len()])]));
             h.push_str(&svg_chart("Bending increment along the span", "eta = y / semi-span", "N m", &eta, &[("dynamic", "#2563a8", g.peak_bending.clone()), ("quasi-steady", "#d9480f", g.static_bending.iter().map(|v| v.abs()).collect())]));
+        }
+        if res.gust.iter().any(|g| g.tuned.is_some()) {
+            h.push_str("<h2>Tuned discrete gusts</h2><table><tr><th>Mass case</th><th>Alt [m]</th><th>Speed</th><th>[m/s EAS]</th><th>Reference gust [m/s EAS]</th><th>Profile factor</th><th>Critical gradient [m]</th><th>Design gust [m/s EAS]</th><th>&Delta;n</th><th>Root bending, quasi-steady [kN m]</th><th>Root bending, tuned [kN m]</th><th>Tuned / quasi-steady</th></tr>");
+            let mut worst: Option<(f64, &crate::gust::GustPoint)> = None;
+            for g in &res.gust {
+                let Some(t) = &g.tuned else { continue };
+                let i = t.critical_bending;
+                let ratio = t.root_bending[i] / g.static_bending[0].abs().max(1e-9);
+                let _ = write!(
+                    h,
+                    "<tr><td>{}</td><td>{:.0}</td><td>{}</td><td>{:.0}</td><td>{:.1}</td><td>{:.2}</td><td>{:.0}</td><td>{:.1}</td><td>{:.2}</td><td>{:.0}</td><td>{:.0}</td><td class='{}'>{:.2}</td></tr>",
+                    esc(&g.mass_name),
+                    g.altitude,
+                    g.speed_name,
+                    g.veas,
+                    t.u_ref,
+                    t.fg,
+                    t.gradients[i],
+                    t.u_ds[i],
+                    t.dn[i],
+                    g.static_bending[0].abs() / 1000.0,
+                    t.root_bending[i] / 1000.0,
+                    if ratio > 1.02 { "Warning" } else { "Ok" },
+                    ratio
+                );
+                let total = g.level_bending[0].abs() + t.root_bending[i];
+                if worst.map_or(true, |w| total > w.0) {
+                    worst = Some((total, g));
+                }
+            }
+            h.push_str("</table><p class='note'>The sweep of gust lengths of 14 CFR / CS 25.341(a): 1 - cosine gusts with gradient distances from 30 ft to 350 ft, each with its own design gust velocity. The row shows the gust length that gives the largest root bending increment. The aircraft heaves but does not pitch, which overstates the loads of the long gusts. The envelope and the margins of safety above do not include these values.</p>");
+            if let Some((_, g)) = worst {
+                let t = g.tuned.as_ref().unwrap();
+                let _ = write!(h, "<p class='note'>The chart shows the flight point with the largest root bending in the gust: {}, {:.0} m, {}.</p>", esc(&g.mass_name), g.altitude, g.speed_name);
+                h.push_str(&svg_chart("Root bending increment against gust length", "gradient distance [m]", "N m", &t.gradients, &[("tuned gust", "#2563a8", t.root_bending.clone()), ("quasi-steady", "#d9480f", vec![g.static_bending[0].abs(); t.gradients.len()])]));
+            }
         }
     }
     let _ = write!(

@@ -619,6 +619,9 @@ impl App {
             g.num("Ude at VD", &mut c.gust_vd, 1.0, "m/s EAS", 2, "25 ft/s = 7.6 m/s");
             g.check("Dynamic gust response", &mut c.include_dynamic_gust, "Flies the same gusts in time with the wing free to vibrate, and compares the loads with the quasi-steady cases");
             g.num("Gust gradient", &mut c.gust_gradient_chords, 1.0, "chords", 1, "Distance over which the gust builds up, in mean aerodynamic chords. Pratt's formula is built on 12.5");
+            g.check("Tuned gust lengths", &mut c.include_tuned_gust, "14 CFR / CS 25.341(a): flies a family of gusts with gradient distances from 30 ft to 350 ft at each gust speed and reports the worst. Needs the dynamic gust response");
+            g.num("Landing / take-off weight", &mut c.gust_mlw_ratio, 1.0, "-", 3, "Maximum landing weight divided by maximum take-off weight (R1 of 25.341). It lowers the design gust velocity at low altitude; 1 gives no relief");
+            g.num("Zero-fuel / take-off weight", &mut c.gust_mzfw_ratio, 1.0, "-", 3, "Maximum zero-fuel weight divided by maximum take-off weight (R2 of 25.341). 1 gives no relief");
         });
         theme::section(ui, &th, "Generated case families");
         changed |= grid(ui, &th, "g_crit_fam", |g| {

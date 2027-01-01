@@ -428,7 +428,31 @@ with s the distance travelled in semi-chords. Each exponential becomes one state
 
 **Loads.** Shear, bending and torque at each node are summed outboard from the air loads and from the inertia force of every mass lump with its own acceleration, as in section 10. The program reports the largest increment at every station, the load-factor increment at the fuselage, and the time histories at the root. All of these are increments about 1 g flight. The model is linear, so a down gust gives the same values with the sign reversed.
 
-**Comparison.** Next to each result stands the increment of the matching quasi-steady gust case (that case minus 1 g flight). Their ratio at the wing root is the dynamic factor. It differs from 1 for three reasons: the wing vibrates, so its mass does not follow the fuselage at once; the elastic wash-out of a swept wing takes time to develop, so the lift starts at the rigid value; and the wing meets the gust root first. The factor is largest when the time to cross the gust is close to the period of the first bending mode. A finding is raised when 1 g plus or minus the dynamic increment exceeds the static envelope by more than 2 %.
+**Comparison.** Next to each result stands the increment of the matching quasi-steady gust case (that case minus 1 g flight). Their ratio at the wing root is the dynamic factor. It differs from 1 for three reasons: the wing vibrates, so its mass does not follow the fuselage at once; the elastic wash-out of a swept wing takes time to develop, so the lift starts at the rigid value; and the wing meets the gust root first. Torque inboard of an engine mounted ahead of the wing can differ by much more than the bending: the quasi-steady case lets the inertia of the engine relieve the torque at the moment of peak lift, and on a vibrating wing the two do not coincide. The factor is largest when the time to cross the gust is close to the period of the first bending mode. A finding is raised when 1 g plus or minus the dynamic increment is more than 2 % larger in magnitude than the largest load of the static envelope at a station.
+
+### Tuned discrete gusts
+
+Current transport rules (14 CFR 25.341(a) and CS 25.341(a)) do not fix the length of the gust. They ask for a family of 1 - cosine gusts and for the length that gives the largest response of each load. FlexLoads flies this family when **Tuned gust lengths** is switched on under Design criteria. It uses the simulation above, at the same flight points.
+
+```
+w_g(s) = (U_ds / 2) (1 - cos(pi s / H))      for 0 <= s <= 2 H
+H      = 30 ft to 350 ft (9.1 m to 106.7 m), twelve lengths in equal ratio
+U_ds   = U_ref F_g (H / 350 ft)^(1/6)         design gust velocity, equivalent airspeed
+U_ref  = 56 ft/s at sea level, 44 ft/s at 15 000 ft, 20.86 ft/s at 60 000 ft,
+         linear in between; half of this at V_D
+F_g    = F_g0 + (1 - F_g0) altitude / Z_mo    flight profile alleviation factor
+F_g0   = (F_gz + F_gm) / 2                    its value at sea level
+F_gz   = 1 - Z_mo / 250 000 ft
+F_gm   = sqrt(R2 tan(pi R1 / 4))
+R1     = maximum landing weight / maximum take-off weight
+R2     = maximum zero-fuel weight / maximum take-off weight
+```
+
+The rule gives one reference velocity for speeds from V_B to V_C, so the V_B and V_C points use the same one. Z_mo is the maximum altitude of the design criteria. R1 and R2 are entered there; the value 1 gives the least relief.
+
+For each flight point the program keeps the peak load factor increment and the peak root shear, bending and torque of every gust length, the length that is critical for each, and the largest increment over all lengths at every station. Short gusts excite the wing modes and long gusts move the whole aircraft, so different loads peak at different lengths. The sweep uses a coarser time step than the single gust (60 steps per gust length and 16 per period of the highest mode). On the regional transport example its peaks are within 0.2 % of those found with the fine step.
+
+Two limits apply. The aircraft heaves but does not pitch; a real aircraft pitches into a long gust, which relieves it, so the loads of the long gusts are likely overstated. And the same rule asks for continuous turbulence (25.341(b)), which is not computed. The results are reported next to the static envelope and are not part of it. A finding is raised when they exceed it, by the same measure as for the single gust.
 ### Cases generated
 
 For every enabled mass case and every altitude station:
@@ -452,7 +476,7 @@ A case whose aircraft lift coefficient `n W / (q S)` lies more than 3 % beyond C
 
 After all cases are solved (in parallel on all processor cores), the program records at every station the largest and smallest shear, bending moment and torque and the case responsible for each, and the lowest margin with its case and failure mode. The bending-torque plot shows every case at one station with its convex hull: the cases on the hull are the ones a stress analyst needs.
 
-Findings are raised for negative or low margins, flutter, divergence or reversal below the required speed, low aileron effectiveness at VD, tip deflection beyond the range of linear beam theory, stall-limited and Mach-capped cases, dynamic gust loads beyond the static envelope, and questionable inputs.
+Findings are raised for negative or low margins, flutter, divergence or reversal below the required speed, low aileron effectiveness at VD, tip deflection beyond the range of linear beam theory, stall-limited and Mach-capped cases, dynamic and tuned gust loads beyond the static envelope, and questionable inputs.
 
 ## 18. Assumptions and where they hold
 
@@ -464,7 +488,7 @@ Findings are raised for negative or low margins, flutter, divergence or reversal
 | Straight Euler-Bernoulli beam | Aspect ratio above about 3, modest crank | Low-aspect-ratio and delta wings need a plate or shell model |
 | Small deflections | Tip deflection below 10 to 15 % of the semi-span | Follower forces and geometric stiffening are missed |
 | Clamped root, rigid fuselage | Wing modes well separated from fuselage modes | Whole-aircraft flutter and body-freedom flutter are not found |
-| Quasi-steady manoeuvres; gusts by Pratt's formula and by a simulation with heave and the wing modes | Preliminary design | Pitch response, a tuned family of gust lengths and continuous turbulence need a full dynamic loads analysis |
+| Quasi-steady manoeuvres; gusts by Pratt's formula and by a simulation with heave and the wing modes, for one gust or the tuned family of gust lengths | Preliminary design | Pitch response and continuous turbulence need a full dynamic loads analysis |
 | Two-dimensional Wagner and Kussner lags on the steady influence matrix | High aspect ratio | Lift builds up faster on a low-aspect-ratio wing, so the lag is overstated |
 | Incompressible strip unsteady aerodynamics | High aspect ratio, low Mach | Compressible, low-aspect-ratio or T-tail flutter needs a doublet-lattice method |
 | Tail as a point force | Wing loads | Tail, fuselage and control-surface loads are not produced |
@@ -479,6 +503,7 @@ Findings are raised for negative or low margins, flutter, divergence or reversal
 - Jones, R. T., The Unsteady Lift of a Wing of Finite Aspect Ratio, NACA Report 681, 1940 (approximation of the Wagner function).
 - Sears, W. R., and Sparks, B. O., On the Reaction of an Elastic Wing to Vertical Gusts, Journal of the Aeronautical Sciences, 1941 (approximation of the Kussner function).
 - Houbolt, J. C., A Recurrence Matrix Solution for the Dynamic Response of Aircraft in Gusts, NACA Report 1010, 1951 (the flexible aircraft the gust response is checked against).
+- 14 CFR 25.341, Gust and turbulence loads, Amendment 25-141, and the matching CS 25.341 (the tuned discrete gust).
 - Bisplinghoff, R. L., Ashley, H., and Halfman, R. L., Aeroelasticity, 1955.
 - Hassig, H. J., An Approximate True Damping Solution of the Flutter Equation by Determinant Iteration, Journal of Aircraft, 1971 (the p-k method).
 - Katz, J., and Plotkin, A., Low-Speed Aerodynamics, 2001.

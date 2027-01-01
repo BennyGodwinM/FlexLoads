@@ -20,6 +20,7 @@
 | Fan plot | Blade frequencies plotted against rotor speed with the harmonic rays (a Campbell diagram) |
 | Figure of merit | Ideal hover power divided by actual power |
 | Flap | Blade motion out of the plane of rotation |
+| Flight profile alleviation factor | Factor of at most 1 on the design gust velocity of a tuned gust, lowest at sea level and 1 at the maximum operating altitude |
 | Flutter | Dynamic instability in which structural modes extract energy from the airflow |
 | Gradient distance | Distance over which a 1 - cosine gust rises from zero to its peak velocity |
 | Hingeless, articulated | A blade clamped to the hub, or attached through a flap hinge |

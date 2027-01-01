@@ -519,6 +519,13 @@ pub struct DesignCriteria {
     pub include_dynamic_gust: bool,
     /// Gradient distance of that gust in mean aerodynamic chords. Pratt's formula is built on 12.5.
     pub gust_gradient_chords: f64,
+    /// Tuned discrete gusts of 14 CFR / CS 25.341(a): a sweep of gust lengths from 30 ft to
+    /// 350 ft at each gust speed, flown in time like the dynamic gust above.
+    pub include_tuned_gust: bool,
+    /// Maximum landing weight over maximum take-off weight (R1 of 25.341). 1 gives no relief.
+    pub gust_mlw_ratio: f64,
+    /// Maximum zero-fuel weight over maximum take-off weight (R2 of 25.341). 1 gives no relief.
+    pub gust_mzfw_ratio: f64,
 }
 
 impl Default for DesignCriteria {
@@ -546,6 +553,9 @@ impl Default for DesignCriteria {
             include_mission_cases: true,
             include_dynamic_gust: true,
             gust_gradient_chords: 12.5,
+            include_tuned_gust: false,
+            gust_mlw_ratio: 1.0,
+            gust_mzfw_ratio: 1.0,
         }
     }
 }
@@ -831,6 +841,9 @@ impl Project {
         if c.max_altitude > 20000.0 {
             e.push("The atmosphere model is valid up to 20 000 m.".into());
         }
+        if c.include_tuned_gust && !(c.gust_mlw_ratio > 0.0 && c.gust_mlw_ratio <= 1.0 && c.gust_mzfw_ratio > 0.0 && c.gust_mzfw_ratio <= 1.0) {
+            e.push("The weight ratios of the tuned gust must be above 0 and at most 1.".into());
+        }
         if self.tail.enabled && self.tail.arm.abs() < 1e-6 {
             e.push("The balancing surface needs an arm: positive for a tail, negative for a canard. Switch it off for a tailless aircraft.".into());
         }
@@ -872,6 +885,12 @@ impl Project {
         }
         if c.ultimate_factor < 1.0 {
             note("Ultimate factor below 1", "Margins are checked at less than limit load.");
+        }
+        if c.include_tuned_gust && !c.include_dynamic_gust {
+            note("Tuned gust lengths are switched on without the dynamic gust response", "The sweep of gust lengths is part of the dynamic gust response, so it is not run. Switch the dynamic gust response on under Design Criteria > Gusts.");
+        }
+        if c.include_tuned_gust && c.basis != CertBasis::Part25Transport {
+            note("Tuned gust lengths with a basis other than Part 25", "The reference gust velocities and the flight profile factor are those of 14 CFR / CS 25.341(a) for transport aircraft. Check that they are what your basis asks for.");
         }
         if c.basis == CertBasis::Custom && (c.n_max_custom < 1.0 || c.n_min_custom > 1.0) {
             note("Load factors do not bracket 1 g", "The manoeuvre range leaves out level flight. That is allowed; check it is what you intend.");
@@ -1003,6 +1022,10 @@ pub fn regional_transport() -> Project {
         MassCase::new("MLW", 35500.0, 2500.0, 0.30),
         MassCase::new("Light / forward CG", 26500.0, 1200.0, 0.15),
     ];
+    // Tuned discrete gusts with the weight ratios of the mass cases above.
+    p.criteria.include_tuned_gust = true;
+    p.criteria.gust_mlw_ratio = 35500.0 / 38000.0;
+    p.criteria.gust_mzfw_ratio = 33000.0 / 38000.0;
     p.mission = vec![
         MissionSegment::new("Initial climb", 1500.0, 0.35, 37800.0, 5850.0, 4.0),
         MissionSegment::new("Climb", 5000.0, 0.52, 37300.0, 5400.0, 12.0),

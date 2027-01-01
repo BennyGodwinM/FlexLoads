@@ -79,6 +79,9 @@ pub fn turboprop_transport() -> Project {
         cl_min: -0.8,
         max_altitude: 7620.0, // 25,000 ft [P]
         altitude_stations: 4,
+        include_tuned_gust: true,
+        gust_mlw_ratio: 22350.0 / 23000.0,
+        gust_mzfw_ratio: 21000.0 / 23000.0,
         ..Default::default()
     };
     // MTOW 23,000 kg, MZFW 21,000 kg, maximum fuel 5,000 kg [P]; MLW 22,350 kg and the light

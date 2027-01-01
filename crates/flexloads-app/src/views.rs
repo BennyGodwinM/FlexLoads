@@ -637,22 +637,28 @@ impl App {
             chip(ui, &th, th.info, "Gust", format!("{:.1} m/s EAS over {:.1} m, flown at {:.0} m/s EAS", g.ude, g.gradient, g.veas));
             chip(ui, &th, th.info, "Load factor increment", format!("{:.2} dynamic, {:.2} Pratt", g.dn_dynamic, g.dn_pratt));
             chip(ui, &th, if f > 1.02 { th.warn } else { th.ok }, "Root bending, dynamic / quasi-steady", if f.is_nan() { "-".to_string() } else { format!("{:.2}", f) });
+            if let Some(t) = &g.tuned {
+                let i = t.critical_bending;
+                let ratio = t.root_bending[i] / g.static_bending[0].abs().max(1e-9);
+                chip(ui, &th, if ratio > 1.02 { th.warn } else { th.ok }, "Tuned gust", format!("worst at {:.0} m gradient, {:.1} m/s EAS: root bending {:.2} x quasi-steady", t.gradients[i], t.u_ds[i], ratio));
+            }
         });
         let g = &res.gust[self.gust_index];
         let h = &g.history;
         let env = &res.envelope;
         let yn = res.mesh().y_node.clone();
         let kn = |v: &[f64]| v.iter().map(|x| x / 1000.0).collect::<Vec<f64>>();
-        let titles = [
-            "Gust velocity at the wing [m/s, true]",
-            "Load factor increment at the fuselage",
-            "Root bending increment [kN m]",
-            "Shear along the span [kN]",
-            "Bending along the span [kN m]",
-            "Torque along the span [kN m]",
-        ];
+        // With the sweep of gust lengths there is a fourth column: the peaks against gust length.
+        let mut titles = vec!["Gust velocity at the wing [m/s, true]", "Load factor increment at the fuselage", "Root bending increment [kN m]", "Shear along the span [kN]", "Bending along the span [kN m]", "Torque along the span [kN m]"];
+        let cols = if g.tuned.is_some() { 4 } else { 3 };
+        if g.tuned.is_some() {
+            // Four columns are narrow: titles that fit on one line.
+            titles = vec!["Gust velocity [m/s, true]", "Load factor increment", "Root bending increment [kN m]", "Root bending by gust length", "Shear along the span [kN]", "Bending along the span [kN m]", "Torque along the span [kN m]", "Load factor by gust length"];
+        }
         let area = page.rest(ui);
-        cells(ui, &th, 3, &titles, area, |ui, i, size| match i {
+        // Cell numbers of the three-column layout; 6 and 7 are the two sweep plots.
+        let cell = move |i: usize| if cols == 3 { i } else { [0, 1, 2, 6, 3, 4, 5, 7][i] };
+        cells(ui, &th, cols, &titles, area, |ui, i, size| match cell(i) {
             0 => {
                 plot("gust_u", "Time [s]", "Gust velocity", size).link_axis("gust_t", true, false).show(ui, |pu| {
                     pu.line(Line::new(pts(h.t.clone(), h.gust.clone())).color(SERIES[1]).width(2.0_f32).name("Gust"));
@@ -670,8 +676,18 @@ impl App {
                     pu.hline(HLine::new(g.static_bending[0] / 1000.0).color(SERIES[3]).style(LineStyle::dashed_loose()).name("Quasi-steady case"));
                 });
             }
+            6 | 7 => {
+                let Some(t) = &g.tuned else { return };
+                let (id, unit, values, steady, crit) = if cell(i) == 6 { ("gust_h_mb", "Bending [kN m]", kn(&t.root_bending), g.static_bending[0].abs() / 1000.0, t.critical_bending) } else { ("gust_h_dn", "Load factor increment", t.dn.clone(), g.dn_pratt, (0..t.dn.len()).max_by(|a, b| t.dn[*a].total_cmp(&t.dn[*b])).unwrap_or(0)) };
+                plot(id, "Gradient distance H [m]", unit, size).link_axis("gust_h", true, false).include_y(0.0).show(ui, |pu| {
+                    pu.line(Line::new(pts(t.gradients.clone(), values.clone())).color(SERIES[2]).width(2.0_f32).name("Tuned gust"));
+                    pu.points(Points::new(pts(t.gradients.clone(), values.clone())).color(SERIES[2]).radius(2.5_f32));
+                    pu.points(Points::new(pts(vec![t.gradients[crit]], vec![values[crit]])).color(th.error).radius(5.0_f32).name("Largest"));
+                    pu.hline(HLine::new(steady).color(SERIES[3]).style(LineStyle::dashed_loose()).name(if cell(i) == 6 { "Quasi-steady case" } else { "Pratt (quasi-steady case)" }));
+                });
+            }
             _ => {
-                let (id, unit, level, stat, peak, hi, lo) = match i {
+                let (id, unit, level, stat, peak, hi, lo) = match cell(i) {
                     3 => ("gust_sy", "Shear [kN]", &g.level_shear, &g.static_shear, &g.peak_shear, &env.max_shear, &env.min_shear),
                     4 => ("gust_my", "Bending [kN m]", &g.level_bending, &g.static_bending, &g.peak_bending, &env.max_bending, &env.min_bending),
                     _ => ("gust_ty", "Torque [kN m]", &g.level_torque, &g.static_torque, &g.peak_torque, &env.max_torque, &env.min_torque),
@@ -685,6 +701,15 @@ impl App {
                     pu.line(Line::new(pts(yn.clone(), sum(-1.0, stat))).color(SERIES[3]).width(1.6_f32).style(LineStyle::dashed_loose()));
                     pu.line(Line::new(pts(yn.clone(), sum(1.0, peak))).color(SERIES[0]).width(2.2_f32).name("1 g + dynamic gust"));
                     pu.line(Line::new(pts(yn.clone(), sum(-1.0, peak))).color(SERIES[0]).width(2.2_f32));
+                    if let Some(t) = &g.tuned {
+                        let tp = match cell(i) {
+                            3 => &t.peak_shear,
+                            4 => &t.peak_bending,
+                            _ => &t.peak_torque,
+                        };
+                        pu.line(Line::new(pts(yn.clone(), sum(1.0, tp))).color(SERIES[2]).width(2.0_f32).name("1 g + tuned gust"));
+                        pu.line(Line::new(pts(yn.clone(), sum(-1.0, tp))).color(SERIES[2]).width(2.0_f32));
+                    }
                 });
             }
         });

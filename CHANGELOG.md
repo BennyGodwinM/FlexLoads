@@ -2,7 +2,12 @@
 
 ## Unreleased
 
-- The dynamic gust response of a flexible aircraft is now checked against a published solution: the example aircraft of NACA Report 1010 (Houbolt, 1951) in a sharp-edged gust. Deflections and peak wing bending agree within 3 %. The validation suite has 48 checks (was 44).
+- The dynamic gust response of a flexible aircraft is now checked against a published solution: the example aircraft of NACA Report 1010 (Houbolt, 1951) in a sharp-edged gust. Deflections and peak wing bending agree within 3 %.
+- New for fixed-wing projects: tuned gust lengths. With the setting switched on, each gust speed is flown through twelve 1 - cosine gusts with gradient distances from 30 ft to 350 ft, each with the design gust velocity of 14 CFR / CS 25.341(a). The Gust Response page, the findings, the report and the exports show the worst gust length and the largest loads along the span. The aircraft heaves but does not pitch, so the loads of the long gusts are likely overstated. The load cases, the envelope and the margins of safety are unchanged.
+- Design Criteria has three new settings: Tuned gust lengths (off), Landing / take-off weight and Zero-fuel / take-off weight (both 1). Older project files open with these values. The regional transport template and the ATR 72-600 class example have the sweep switched on.
+- New export file `gust_tuned.csv`; `gust_response_stations.csv` has three more columns at the end, and each entry of `gust_response` in the JSON file has a `tuned_gust` member.
+- Changed: the finding that compares the dynamic gust with the static envelope now compares magnitudes, as the margins of safety do. A gust load of the opposite sign that is smaller than the largest enveloped load at that station is no longer reported.
+- The validation suite has 51 checks (was 44): four for the flexible aircraft of NACA Report 1010, and three that check the gust velocities of the rule.
 
 ## 1.1.0
 

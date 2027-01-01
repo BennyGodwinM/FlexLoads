@@ -35,7 +35,8 @@ Schema name `flexloads.loads/1`. One file with:
 | loads_envelope.csv | Maximum and minimum loads per station with governing cases |
 | aeroelastic_stability.csv | Flutter, divergence and reversal per mass case and altitude |
 | gust_response.csv | Dynamic gust response per flight point: load factor and root load increments next to the quasi-steady values |
-| gust_response_stations.csv | The same per station: 1 g, quasi-steady increment and dynamic increment of shear, bending and torque |
+| gust_response_stations.csv | The same per station: 1 g, quasi-steady increment and dynamic increment of shear, bending and torque, and the largest increment of the tuned gust lengths when they are switched on |
+| gust_tuned.csv | Tuned gust lengths: one row per gust length and flight point with the design gust velocity, the peak load factor and root load increments, and which loads peak at that length |
 | issues.csv | The findings |
 
 ## NASTRAN bulk data

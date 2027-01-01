@@ -167,6 +167,16 @@ pub fn run() -> Vec<TestResult> {
     check(&mut r, "Flexible aircraft in a sharp-edged gust: mid-wing deflection after 0.18 s [in]", 3.04, at(&hw[3], 0.18), 5.0, src);
     check(&mut r, "Flexible aircraft in a sharp-edged gust: outer-wing deflection after 0.18 s [in]", 5.84, at(&hw[5], 0.18), 5.0, src);
     check(&mut r, "Flexible aircraft in a sharp-edged gust: wing bending moment after 0.16 s [lb in]", 1.050e6, at(&hm, 0.16), 5.0, src);
+
+    // Tuned discrete gust: the velocities of the rule, worked by hand from its formulas.
+    // 30 000 ft: 44 - 23.14 x 15 000 / 45 000. Sea level, Zmo 40 000 ft, R1 0.8, R2 0.75:
+    // Fgz 0.84, Fgm sqrt(0.75 tan 36 deg) = 0.73818. H = 30 ft: 56 x 0.78909 x (30 / 350)^(1/6).
+    let src = "14 CFR 25.341(a)(4) to (6), Amendment 25-141, worked by hand";
+    let (ft, zmo) = (0.3048, 40000.0 * 0.3048);
+    let fg = gust::flight_profile_factor(0.0, zmo, 0.8, 0.75);
+    check(&mut r, "Tuned gust: reference gust velocity at 30 000 ft [ft/s EAS]", 36.2867, gust::reference_gust_velocity(30000.0 * ft) / ft, 0.01, src);
+    check(&mut r, "Tuned gust: flight profile alleviation factor at sea level", 0.789089, fg, 0.01, src);
+    check(&mut r, "Tuned gust: design gust velocity for a 30 ft gradient at sea level [ft/s EAS]", 29.3420, gust::design_gust_velocity(gust::reference_gust_velocity(0.0), fg, 30.0 * ft) / ft, 0.01, src);
     rotor_checks(&mut r);
     r
 }

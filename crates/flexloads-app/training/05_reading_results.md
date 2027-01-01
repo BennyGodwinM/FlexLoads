@@ -9,7 +9,7 @@ Findings are sorted by severity. Each one names the governing case and the numbe
 | Strength | A margin of safety below zero (error) or below +0.10 (warning) |
 | Deformation | Tip deflection above 10 % of the semi-span (information), above 15 % (warning) |
 | Flutter, Divergence, Aileron reversal | The speed lies below the required multiple of VD (error) or within 10 % of it (warning) |
-| Gust response | The dynamic gust loads exceed the static envelope by more than 2 % (warning); the largest ratio of dynamic to quasi-steady root bending (information) |
+| Gust response | The dynamic gust loads, or those of the tuned gust lengths, exceed the largest load of the static envelope by more than 2 % (warning); the largest ratio of dynamic to quasi-steady root bending and the worst gust length (information) |
 | Envelope | Cases that are stall-limited or above the compressibility limit |
 | Aerodynamics | Flexibility changes the lift-curve slope by more than 15 % |
 
@@ -53,6 +53,13 @@ Choose a flight point at the top. Everything on the page is an **increment about
 
 The ratio of dynamic to quasi-steady root bending is the dynamic factor. It is largest when the time to cross the gust is close to the period of the first bending mode, which usually means high true airspeed at altitude.
 
+With **Tuned gust lengths** switched on the page has two more plots and one more curve:
+
+- **Root bending by gust length** and **Load factor by gust length** show the peak of each of the twelve gusts against its gradient distance. The red point is the largest. A peak in the middle of the range is a gust tuned to the wing; a curve still rising at 107 m means the longest gust governs, where the missing pitch freedom matters most.
+- The green curves in the spanwise plots are 1 g plus and minus the largest increment of all twelve gusts.
+
+The time histories on the page are still those of the single design gust.
+
 ## What to do about a problem
 
 | Finding | Typical remedies |
@@ -64,6 +71,7 @@ The ratio of dynamic to quasi-steady root bending is the dynamic factor. It is l
 | Divergence | Raise torsional stiffness, move the elastic axis forward, add aft sweep |
 | Aileron reversal | Raise torsional stiffness, move the aileron inboard |
 | Dynamic gust beyond the envelope | Size the affected stations for the dynamic value: the margins shown do not include it. A stiffer wing in bending moves the first mode away from the gust |
+| Tuned gust beyond the envelope | As above. Torque inboard of an engine mounted ahead of the wing is a common case: the quasi-steady gust case lets the weight of the engine relieve the torque at the moment of peak lift, and on a vibrating wing the two do not coincide. Size the inner wing for the dynamic torque |
 | Large deflection | Raise bending stiffness; treat linear results with caution |
 
 Change the value in the Properties panel and press F5. A run takes less than a second, so iterating is cheap.

@@ -401,11 +401,12 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
                 }
             }
         }
+        let tuned = c.include_tuned_gust.then_some(gust::TunedCriteria { max_operating_altitude: c.max_altitude, mlw_ratio: c.gust_mlw_ratio, mzfw_ratio: c.gust_mzfw_ratio });
         let gdone = AtomicUsize::new(0);
         let gp = par_map(pts.len(), cancel, |i| {
             let (mc, altitude, name, veas, ude, dn) = pts[i];
             let fp = FlightPoint { gross_mass: mc.gross_mass, wing_fuel: mc.wing_fuel, altitude, veas };
-            let r = gust::assess(&solver, &mc.name, &fp, mc.cg_frac_mac, name, ude, dn, c.gust_gradient_chords);
+            let r = gust::assess(&solver, &mc.name, &fp, mc.cg_frac_mac, name, ude, dn, c.gust_gradient_chords, tuned.as_ref());
             let d = gdone.fetch_add(1, Ordering::Relaxed) + 1;
             progress(0.88 + 0.07 * d as f64 / pts.len() as f64, &format!("Dynamic gust response {} / {}", d, pts.len()));
             r
@@ -676,29 +677,38 @@ fn build_issues(r: &mut AnalysisResults) {
             None,
         );
         // Worst overshoot of 1 g plus or minus the dynamic increment beyond the static envelope,
-        // looked for where the envelope is not close to zero.
+        // looked for where the envelope is not close to zero. Magnitudes are compared, because
+        // the margins of safety use the magnitude of each load.
         let env = &r.envelope;
-        let mut worst: Option<(f64, &str, usize, &GustPoint)> = None;
-        for g in &r.gust {
-            for (name, level, peak, hi, lo) in [("bending", &g.level_bending, &g.peak_bending, &env.max_bending, &env.min_bending), ("shear", &g.level_shear, &g.peak_shear, &env.max_shear, &env.min_shear), ("torque", &g.level_torque, &g.peak_torque, &env.max_torque, &env.min_torque)] {
-                let scale = hi.iter().chain(lo.iter()).fold(0.0_f64, |m, v| m.max(v.abs()));
-                for k in 0..hi.len().min(level.len()) {
-                    let (top, bottom) = GustPoint::total(level, peak, k);
-                    for (total, limit) in [(top, hi[k]), (-bottom, -lo[k])] {
+        // `tuned` looks at the sweep of gust lengths instead of the single design gust.
+        let overshoot = |tuned: bool| -> Option<(f64, &str, usize, &GustPoint)> {
+            let mut worst: Option<(f64, &str, usize, &GustPoint)> = None;
+            for g in &r.gust {
+                let (pb, ps, pt) = match (tuned, &g.tuned) {
+                    (false, _) => (&g.peak_bending, &g.peak_shear, &g.peak_torque),
+                    (true, Some(t)) => (&t.peak_bending, &t.peak_shear, &t.peak_torque),
+                    (true, None) => continue,
+                };
+                for (name, level, peak, hi, lo) in [("bending", &g.level_bending, pb, &env.max_bending, &env.min_bending), ("shear", &g.level_shear, ps, &env.max_shear, &env.min_shear), ("torque", &g.level_torque, pt, &env.max_torque, &env.min_torque)] {
+                    let scale = hi.iter().chain(lo.iter()).fold(0.0_f64, |m, v| m.max(v.abs()));
+                    for k in 0..hi.len().min(level.len()) {
+                        let (top, bottom) = GustPoint::total(level, peak, k);
+                        let (total, limit) = (top.abs().max(bottom.abs()), hi[k].abs().max(lo[k].abs()));
                         if limit > 0.05 * scale && total / limit > worst.map_or(1.0, |w| w.0) {
                             worst = Some((total / limit, name, k, g));
                         }
                     }
                 }
             }
-        }
-        match worst {
+            worst
+        };
+        match overshoot(false) {
             Some((ratio, name, k, g)) if ratio > 1.02 => push(
                 Severity::Warning,
                 "Gust response",
                 format!("Dynamic gust exceeds the static load envelope: {} {:+.0} %", name, 100.0 * (ratio - 1.0)),
                 format!(
-                    "At eta = {:.2} (y = {:.2} m), {}, {:.0} m, {}. The envelope and the margins of safety are built from the quasi-steady cases only, so they do not cover this. Compare the two under Gust response and allow for the difference when sizing.",
+                    "At eta = {:.2} (y = {:.2} m), {}, {:.0} m, {}. The largest load of the static envelope at that station is exceeded by this much. The envelope and the margins of safety are built from the quasi-steady cases only, so they do not cover this. Compare the two under Gust response and allow for the difference when sizing.",
                     k as f64 / n as f64,
                     r.solver.mesh.y_node[k],
                     g.mass_name,
@@ -707,7 +717,45 @@ fn build_issues(r: &mut AnalysisResults) {
                 ),
                 None,
             ),
-            _ => push(Severity::Ok, "Gust response", "Dynamic gust loads stay inside the static load envelope".into(), "1 g flight plus or minus the dynamic gust increment does not exceed the enveloped shear, bending or torque by more than 2 % at any station.".into(), None),
+            _ => push(Severity::Ok, "Gust response", "Dynamic gust loads stay inside the static load envelope".into(), "1 g flight plus or minus the dynamic gust increment does not exceed the largest enveloped shear, bending or torque by more than 2 % at any station.".into(), None),
+        }
+
+        // Tuned discrete gusts: the most severe gust length, and whether the static envelope covers it.
+        let ratio = |g: &GustPoint| g.tuned.as_ref().map_or(f64::NAN, |t| t.root_bending[t.critical_bending] / g.static_bending[0].abs().max(1e-9));
+        if let Some(g) = r.gust.iter().filter(|g| g.tuned.is_some()).max_by(|a, b| {
+            let (ta, tb) = (a.tuned.as_ref().unwrap(), b.tuned.as_ref().unwrap());
+            (a.level_bending[0].abs() + ta.root_bending[ta.critical_bending]).total_cmp(&(b.level_bending[0].abs() + tb.root_bending[tb.critical_bending]))
+        }) {
+            let t = g.tuned.as_ref().unwrap();
+            let i = t.critical_bending;
+            let edge = if i == 0 { " This is the shortest gust of the range." } else if i + 1 == t.gradients.len() { " This is the longest gust of the range." } else { "" };
+            push(
+                Severity::Info,
+                "Gust response",
+                format!("Tuned gust: root bending is largest for a gust gradient of {:.0} m", t.gradients[i]),
+                format!(
+                    "Largest root bending of the gust-length sweep of 14 CFR / CS 25.341(a): {}, {:.0} m, {} = {:.0} m/s EAS, gradient {:.0} m ({:.0} ft), design gust velocity {:.1} m/s EAS (reference {:.1} m/s, flight profile factor {:.2}). The increment is {:.2} x that of the quasi-steady gust case at the same point.{} The aircraft heaves but does not pitch, which overstates the loads of the long gusts.",
+                    g.mass_name, g.altitude, g.speed_name, g.veas, t.gradients[i], t.gradients[i] / 0.3048, t.u_ds[i], t.u_ref, t.fg, ratio(g), edge
+                ),
+                None,
+            );
+            match overshoot(true) {
+                Some((over, name, k, g)) if over > 1.02 => push(
+                    Severity::Warning,
+                    "Gust response",
+                    format!("Tuned gust exceeds the static load envelope: {} {:+.0} %", name, 100.0 * (over - 1.0)),
+                    format!(
+                        "At eta = {:.2} (y = {:.2} m), {}, {:.0} m, {}. The largest load of the static envelope at that station is exceeded by this much. The envelope and the margins of safety are built from the quasi-steady cases only, so they do not cover this. Compare the two under Gust response and allow for the difference when sizing.",
+                        k as f64 / n as f64,
+                        r.solver.mesh.y_node[k],
+                        g.mass_name,
+                        g.altitude,
+                        g.speed_name
+                    ),
+                    None,
+                ),
+                _ => push(Severity::Ok, "Gust response", "Tuned gust loads stay inside the static load envelope".into(), "1 g flight plus or minus the largest increment of the gust-length sweep does not exceed the largest enveloped shear, bending or torque by more than 2 % at any station.".into(), None),
+            }
         }
     }
 
