@@ -24,9 +24,32 @@ use std::f64::consts::PI;
 
 /// R. T. Jones' approximation of the Wagner function: `1 - sum(a exp(-b s))`, s in semi-chords.
 const WAGNER: [(f64, f64); 2] = [(0.165, 0.0455), (0.335, 0.3)];
-/// Sears and Sparks' approximation of the Kussner function, same form. It is the one behind
-/// Pratt's gust factor (NACA Report 1206).
+/// Jones' approximation of the Kussner function, same form (NACA Report 681).
 const KUSSNER: [(f64, f64); 3] = [(0.236, 0.058), (0.513, 0.364), (0.171, 2.42)];
+/// The same two functions for elliptic wings of aspect ratio 6 and 3, from the same report as
+/// quoted in NACA Report 1010, equations 20 and 21. They tend to 1: the steady lift of the
+/// finite wing is in the lift-curve slope, not in these. `s` is counted in semi-chords of the
+/// centre-line chord.
+const WAGNER_A6: [(f64, f64); 1] = [(0.361, 0.381)];
+const WAGNER_A3: [(f64, f64); 1] = [(0.283, 0.540)];
+const KUSSNER_A6: [(f64, f64); 3] = [(0.448, 0.290), (0.272, 0.725), (0.193, 3.00)];
+const KUSSNER_A3: [(f64, f64); 2] = [(0.679, 0.558), (0.227, 3.20)];
+
+/// The Wagner and Kussner functions of a wing of aspect ratio `ar` as lists of `(a, b)` in
+/// `1 - sum(a exp(-b s))`. The published functions for aspect ratios 3, 6 and infinity are
+/// blended linearly in 1 / aspect ratio; below 3 the functions for 3 are used.
+pub fn finite_wing_lift_functions(ar: f64) -> (Vec<(f64, f64)>, Vec<(f64, f64)>) {
+    let x = if ar > 0.0 { (1.0 / ar).min(1.0 / 3.0) } else { 0.0 };
+    // Weights of the functions for aspect ratio 3, 6 and infinity.
+    let (w3, w6, winf) = if x >= 1.0 / 6.0 {
+        let w = (x - 1.0 / 6.0) * 6.0;
+        (w, 1.0 - w, 0.0)
+    } else {
+        (0.0, 6.0 * x, 1.0 - 6.0 * x)
+    };
+    let blend = |parts: [(f64, &[(f64, f64)]); 3]| -> Vec<(f64, f64)> { parts.iter().filter(|p| p.0 > 1e-12).flat_map(|p| p.1.iter().map(move |t| (p.0 * t.0, t.1))).collect() };
+    (blend([(w3, &WAGNER_A3), (w6, &WAGNER_A6), (winf, &WAGNER)]), blend([(w3, &KUSSNER_A3), (w6, &KUSSNER_A6), (winf, &KUSSNER)]))
+}
 /// Gradient distance of the gust that Pratt's formula is built on, in mean chords.
 pub const PRATT_GRADIENT_CHORDS: f64 = 12.5;
 
@@ -66,11 +89,22 @@ impl Default for GustOptions {
 }
 
 impl GustOptions {
+    /// The lift functions the project's settings ask for.
+    pub fn for_project(p: &crate::model::Project) -> Self {
+        match p.settings.gust_lift {
+            crate::model::GustLift::TwoDimensional => GustOptions::default(),
+            crate::model::GustLift::AspectRatio => {
+                let (wagner, kussner) = finite_wing_lift_functions(p.wing.aspect_ratio());
+                GustOptions { wagner, kussner, lag_semi_chord: Some(0.5 * p.wing.chord(0.0)), ..Default::default() }
+            }
+        }
+    }
+
     /// Coarser time stepping for the sweep of gust lengths, where only the peaks are kept.
     /// The trapezoidal rule is stable at any step; at these values the peak loads move by
     /// well under 1 %.
-    pub fn sweep() -> Self {
-        GustOptions { steps_per_gust: 60.0, steps_per_period: 16.0, ring_periods: 1.25, min_steps: 100, ..Default::default() }
+    pub fn sweep(self) -> Self {
+        GustOptions { steps_per_gust: 60.0, steps_per_period: 16.0, ring_periods: 1.25, min_steps: 100, ..self }
     }
 }
 
@@ -139,7 +173,7 @@ fn gust_velocity(shape: GustShape, u: f64, v: f64, tau: f64) -> f64 {
 /// Flies one gust. `u_true` is the gust velocity as a true speed; `n_modes = 0` gives the rigid
 /// aircraft in heave.
 pub fn simulate(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, u_true: f64, n_modes: usize) -> Result<GustHistory, String> {
-    simulate_with(s, fp, shape, u_true, n_modes, &GustOptions::default())
+    simulate_with(s, fp, shape, u_true, n_modes, &GustOptions::for_project(&s.p))
 }
 
 /// `simulate` with other lift functions or with histories at chosen stations.
@@ -629,7 +663,7 @@ pub fn tuned_gust(s: &AeroelasticSolver, fp: &FlightPoint, at_vd: bool, tc: &Tun
     for i in 0..TUNED_GRADIENTS {
         let gradient = lo * (hi / lo).powf(i as f64 / (TUNED_GRADIENTS - 1) as f64);
         let u_ds = design_gust_velocity(u_ref, fg, gradient);
-        let h = simulate_with(s, fp, GustShape::OneMinusCosine { gradient }, u_ds * (RHO0 / rho).sqrt(), n_modes, &GustOptions::sweep())?;
+        let h = simulate_with(s, fp, GustShape::OneMinusCosine { gradient }, u_ds * (RHO0 / rho).sqrt(), n_modes, &GustOptions::for_project(&s.p).sweep())?;
         for (peak, max, min) in [(&mut t.peak_shear, &h.max_shear, &h.min_shear), (&mut t.peak_bending, &h.max_bending, &h.min_bending), (&mut t.peak_torque, &h.max_torque, &h.min_torque)] {
             for k in 0..nn {
                 peak[k] = peak[k].max(max[k]).max(-min[k]);
@@ -909,6 +943,36 @@ mod tests {
         let own = simulate_with(&s, &fp, GustShape::Step { duration: 0.18 }, 120.0 * 0.0254, 6, &GustOptions { probes: vec![0.92, 0.08, 0.10], ..Default::default() }).unwrap();
         let own_peak = own.probes[1].bending.iter().zip(&own.probes[2].bending).map(|(a, b)| 0.5 * (a + b)).fold(0.0, f64::max) / (0.45359237 * G0 * 0.0254);
         println!("with the analysis's own lift functions: outer-wing deflection {:.3} in after 0.18 s, peak M0 {:.0} lb in", own.probes[0].deflection.last().unwrap() / 0.0254, own_peak);
+        // And with lift build-up by aspect ratio (10 for this wing).
+        let mut pa = houbolt_transport();
+        pa.settings.gust_lift = crate::model::GustLift::AspectRatio;
+        println!("aspect ratio {:.2}, centre-line semi-chord {:.1} in", pa.wing.aspect_ratio(), 0.5 * pa.wing.chord(0.0) / 0.0254);
+        let by_ar = simulate_with(&s, &fp, GustShape::Step { duration: 0.18 }, 120.0 * 0.0254, 6, &GustOptions { probes: vec![0.92, 0.08, 0.10], ..GustOptions::for_project(&pa) }).unwrap();
+        let ar_peak = by_ar.probes[1].bending.iter().zip(&by_ar.probes[2].bending).map(|(a, b)| 0.5 * (a + b)).fold(0.0, f64::max) / (0.45359237 * G0 * 0.0254);
+        let ar_defl = by_ar.probes[0].deflection.last().unwrap() / 0.0254;
+        println!("with lift build-up by aspect ratio: outer-wing deflection {:.3} in after 0.18 s ({:+.1} %), peak M0 {:.0} lb in ({:+.1} %)", ar_defl, 100.0 * (ar_defl / 5.838 - 1.0), ar_peak, 100.0 * (ar_peak / 1.061e6 - 1.0));
+    }
+
+    /// The blend of Jones' functions: exact at the published aspect ratios, and close to the
+    /// curve NACA Report 1010 (equation 24) reads off for aspect ratio 10.
+    #[test]
+    fn finite_wing_lift_functions_blend_the_published_ones() {
+        let value = |terms: &[(f64, f64)], s: f64| 1.0 - terms.iter().map(|t| t.0 * (-t.1 * s).exp()).sum::<f64>();
+        for s in [0.0, 0.5, 2.0, 8.0] {
+            for (ar, w, k) in [(6.0, &WAGNER_A6[..], &KUSSNER_A6[..]), (3.0, &WAGNER_A3[..], &KUSSNER_A3[..]), (2.0, &WAGNER_A3[..], &KUSSNER_A3[..]), (1e12, &WAGNER[..], &KUSSNER[..])] {
+                let (fw, fk) = finite_wing_lift_functions(ar);
+                assert!((value(&fw, s) - value(w, s)).abs() < 1e-9 && (value(&fk, s) - value(k, s)).abs() < 1e-9, "aspect ratio {} at s = {}", ar, s);
+            }
+            // Between the published curves the blend lies between them.
+            let (lo, mid, hi) = (value(&WAGNER, s), value(&finite_wing_lift_functions(10.0).0, s), value(&WAGNER_A6, s));
+            assert!(mid >= lo - 1e-12 && mid <= hi + 1e-12);
+        }
+        let (w10, _) = finite_wing_lift_functions(10.0);
+        for s in [0.0, 1.0, 2.0, 4.0, 8.0] {
+            let (mine, report) = (value(&w10, s), 1.0 - 0.41 * (-0.3 * s as f64).exp());
+            println!("aspect ratio 10, s = {:.0}: blend {:.4}, NACA 1010 equation 24 {:.4}", s, mine, report);
+            assert!((mine - report).abs() < 0.035);
+        }
     }
 
     /// The formulas of 14 CFR 25.341(a)(4) to (6), against values worked by hand.
@@ -957,6 +1021,25 @@ mod tests {
         assert!(worst < 0.01);
         assert!((t.peak_bending[0] / t.root_bending[i] - 1.0).abs() < 1e-12);
         assert!(t.root_bending.iter().all(|m| *m > 0.0 && m.is_finite()));
+    }
+
+    /// The lift build-up setting reaches the analysis, and on a transport wing it moves the
+    /// gust loads by a few per cent only.
+    #[test]
+    fn lift_build_up_by_aspect_ratio_is_a_small_change() {
+        let mut p = regional_transport();
+        let fp = FlightPoint { gross_mass: 38000.0, wing_fuel: 6000.0, altitude: 5500.0, veas: 150.0 };
+        let mut peaks = Vec::new();
+        for lift in [crate::model::GustLift::TwoDimensional, crate::model::GustLift::AspectRatio] {
+            p.settings.gust_lift = lift;
+            let s = AeroelasticSolver::new(&p).unwrap();
+            let g = assess(&s, "MTOW", &fp, 0.25, "VC", 15.24, 1.2, PRATT_GRADIENT_CHORDS, Some(&TunedCriteria { max_operating_altitude: 11000.0, mlw_ratio: 0.93, mzfw_ratio: 0.87 })).unwrap();
+            let t = g.tuned.unwrap();
+            println!("{:?}: dn {:.3}, root bending {:.0} N m, tuned {:.0} N m at {:.0} m", lift, g.dn_dynamic, g.peak_bending[0], t.root_bending[t.critical_bending], t.gradients[t.critical_bending]);
+            peaks.push((g.peak_bending[0], t.root_bending[t.critical_bending]));
+        }
+        assert!(peaks[0] != peaks[1]);
+        assert!((peaks[1].0 / peaks[0].0 - 1.0).abs() < 0.10 && (peaks[1].1 / peaks[0].1 - 1.0).abs() < 0.10);
     }
 
     #[test]

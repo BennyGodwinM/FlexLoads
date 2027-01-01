@@ -424,7 +424,18 @@ Wagner      phi(s) = 1 - 0.165 exp(-0.0455 s) - 0.335 exp(-0.3 s)
 Kussner     psi(s) = 1 - 0.236 exp(-0.058 s) - 0.513 exp(-0.364 s) - 0.171 exp(-2.42 s)
 ```
 
-with s the distance travelled in semi-chords. Each exponential becomes one state variable per strip. The equations are linear and are integrated with the trapezoidal rule, which is stable for every mode.
+with s the distance travelled in semi-chords. These are R. T. Jones' approximations for a two-dimensional aerofoil, and s is counted in each strip's own semi-chord. Solver settings > Lift build-up offers his functions for a finite wing instead:
+
+```
+aspect ratio 6    phi(s) = 1 - 0.361 exp(-0.381 s)
+                  psi(s) = 1 - 0.448 exp(-0.290 s) - 0.272 exp(-0.725 s) - 0.193 exp(-3.00 s)
+aspect ratio 3    phi(s) = 1 - 0.283 exp(-0.540 s)
+                  psi(s) = 1 - 0.679 exp(-0.558 s) - 0.227 exp(-3.20 s)
+```
+
+They are blended linearly in 1 / aspect ratio between 3, 6 and infinity (the two-dimensional pair); below 3 the functions for 3 are used. Here s is counted in semi-chords of the centre-line chord for every strip, as in the source. The steady lift of the finite wing is already in A, so these functions tend to 1. On a finite wing the gust lift builds up faster, and so does the lift from the wing's own motion, which relieves the load; the two changes largely cancel, and the limits chapter gives figures.
+
+Each exponential becomes one state variable per strip. The equations are linear and are integrated with the trapezoidal rule, which is stable for every mode.
 
 **Loads.** Shear, bending and torque at each node are summed outboard from the air loads and from the inertia force of every mass lump with its own acceleration, as in section 10. The program reports the largest increment at every station, the load-factor increment at the fuselage, and the time histories at the root. All of these are increments about 1 g flight. The model is linear, so a down gust gives the same values with the sign reversed.
 
@@ -500,8 +511,8 @@ Findings are raised for negative or low margins, flutter, divergence or reversal
 - Weissinger, J., The Lift Distribution of Swept-Back Wings, NACA TM 1120, 1947.
 - Goland, M., The Flutter of a Uniform Cantilever Wing, Journal of Applied Mechanics, 1945; Goland and Luke, 1948.
 - Pratt, K. G., and Walker, W. G., A Revised Gust-Load Formula, NACA Report 1206, 1954.
-- Jones, R. T., The Unsteady Lift of a Wing of Finite Aspect Ratio, NACA Report 681, 1940 (approximation of the Wagner function).
-- Sears, W. R., and Sparks, B. O., On the Reaction of an Elastic Wing to Vertical Gusts, Journal of the Aeronautical Sciences, 1941 (approximation of the Kussner function).
+- Jones, R. T., The Unsteady Lift of a Wing of Finite Aspect Ratio, NACA Report 681, 1940 (approximations of the Wagner and Kussner functions, for a two-dimensional aerofoil and for wings of aspect ratio 3 and 6; taken as quoted in NACA Report 1010).
+- Sears, W. R., and Sparks, B. O., On the Reaction of an Elastic Wing to Vertical Gusts, Journal of the Aeronautical Sciences, 1941 (the two-term Kussner function that NACA Report 1010 used; FlexLoads uses it only in the check against that report).
 - Houbolt, J. C., A Recurrence Matrix Solution for the Dynamic Response of Aircraft in Gusts, NACA Report 1010, 1951 (the flexible aircraft the gust response is checked against).
 - 14 CFR 25.341, Gust and turbulence loads, Amendment 25-141, and the matching CS 25.341 (the tuned discrete gust).
 - Bisplinghoff, R. L., Ashley, H., and Halfman, R. L., Aeroelasticity, 1955.

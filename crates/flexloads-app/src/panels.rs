@@ -724,6 +724,11 @@ impl App {
         changed |= grid(ui, &th, "g_set_aero", |g| {
             g.num("Compressibility limit", &mut s.max_mach_pg, 1.0, "Mach", 2, "The Prandtl-Glauert correction is frozen above this Mach number; affected cases are flagged");
         });
+        theme::section(ui, &th, "Gust response");
+        ui.horizontal(|ui| {
+            ui.label("Lift build-up").on_hover_text("How fast the lift follows the gust and the motion in the dynamic gust response. Two-dimensional: the Wagner and Kussner functions of an aerofoil, in each strip's own chord. By aspect ratio: R. T. Jones' functions for a finite wing, in the centre-line chord");
+            changed |= combo(ui, "gust_lift", &mut s.gust_lift, &[(GustLift::TwoDimensional, "Two-dimensional sections"), (GustLift::AspectRatio, "By aspect ratio (finite wing)")]);
+        });
         theme::section(ui, &th, "Flutter sweep");
         changed |= grid(ui, &th, "g_set_fl", |g| {
             g.num("Structural damping g", &mut s.structural_damping, 1.0, "", 3, "Hysteretic damping added to every mode (0.02 to 0.03 is typical; 0 is conservative)");

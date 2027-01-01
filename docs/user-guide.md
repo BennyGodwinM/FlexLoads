@@ -126,7 +126,7 @@ View > Appearance switches between the light theme and the OLED dark theme, whic
 | Mass cases | Gross mass, wing fuel and centre of gravity for each loading; each can be switched off |
 | Mission profile | Flight segments with altitude, Mach number, mass and fuel |
 | User load cases | Your own flight points |
-| Solver settings | Number of strips and modes, aerodynamic method, Mach cap, structural damping, flutter sweep range |
+| Solver settings | Number of strips and modes, aerodynamic method, Mach cap, lift build-up in the gust response, structural damping, flutter sweep range |
 | Tool connectors | Export profiles for other tools |
 
 **Station tables.** Interfaces > Station Table imports a CSV of span fraction against EI, GJ, mass per length, section centre of gravity, radius of gyration and allowable moments, for example from a finite-element model. With a station table the structure follows your data instead of the idealised box.

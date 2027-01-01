@@ -632,6 +632,20 @@ pub struct AnalysisSettings {
     pub structural_damping: f64,
     pub flutter_speed_steps: usize,
     pub flutter_vmax_factor: f64,
+    /// How fast the lift builds up in the dynamic gust response.
+    pub gust_lift: GustLift,
+}
+
+/// Lift build-up after a change of incidence or on entering a gust (the Wagner and Kussner
+/// functions) in the dynamic gust response.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum GustLift {
+    /// The functions of a two-dimensional aerofoil, counted in each strip's own semi-chords.
+    #[default]
+    TwoDimensional,
+    /// R. T. Jones' functions for a finite wing, interpolated by aspect ratio and counted in
+    /// semi-chords of the centre-line chord.
+    AspectRatio,
 }
 
 impl Default for AnalysisSettings {
@@ -644,6 +658,7 @@ impl Default for AnalysisSettings {
             structural_damping: 0.0,
             flutter_speed_steps: 90,
             flutter_vmax_factor: 2.5,
+            gust_lift: GustLift::TwoDimensional,
         }
     }
 }

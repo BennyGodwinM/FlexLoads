@@ -39,6 +39,8 @@ Pratt's formula treats the aircraft as rigid. The dynamic gust response flies th
 
 The result stands next to the quasi-steady gust case. It does **not** add load cases: the envelope, the margins and the NASTRAN deck are still built from the quasi-steady cases. A finding tells you when the dynamic loads exceed the envelope. Switch the simulation off under Design criteria > Gusts if you do not need it.
 
+Lift does not follow a gust at once. By default the simulation uses the lift build-up of a two-dimensional aerofoil. **Solver Settings > Lift build-up** switches to the published functions for a finite wing, chosen by aspect ratio. Run both if you want to see how much the assumption matters for your wing; on a transport wing the difference is a few per cent.
+
 ## Tuned gust lengths
 
 Current transport rules (14 CFR 25.341 and CS 25.341) do not fix the length of the gust. They ask for gusts with gradient distances from 30 ft to 350 ft and for the length that gives the largest value of each load. Switch **Tuned gust lengths** on under Design criteria > Gusts to fly this family: twelve gusts at every gust speed, each with the design gust velocity the rule gives for its length and altitude.
