@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
 - The dynamic gust response of a flexible aircraft is now checked against a published solution: the example aircraft of NACA Report 1010 (Houbolt, 1951) in a sharp-edged gust. Deflections and peak wing bending agree within 3 %.
 - New for fixed-wing projects: tuned gust lengths. With the setting switched on, each gust speed is flown through twelve 1 - cosine gusts with gradient distances from 30 ft to 350 ft, each with the design gust velocity of 14 CFR / CS 25.341(a). The Gust Response page, the findings, the report and the exports show the worst gust length and the largest loads along the span.
