@@ -238,7 +238,7 @@ pub fn export_csv(res: &AnalysisResults, dir: &Path, unit_system: UnitSystem) ->
         s.clear();
         let _ = writeln!(
             s,
-            "mass_case,altitude_m,speed,veas_{v},gust_ude_{v},gradient_{l},dn_pratt,dn_dynamic,root_bending_1g_{mo},root_bending_static_increment_{mo},root_bending_dynamic_increment_{mo},root_bending_factor,root_shear_dynamic_increment_{f},root_torque_dynamic_increment_{mo}",
+            "mass_case,altitude_m,speed,veas_{v},gust_ude_{v},gradient_{l},dn_pratt,dn_dynamic,root_bending_1g_{mo},root_bending_static_increment_{mo},root_bending_dynamic_increment_{mo},root_bending_factor,root_shear_dynamic_increment_{f},root_torque_dynamic_increment_{mo},pitch_free,neutral_point_mac,static_margin_mac,short_period_s",
             v = u.names[3],
             l = u.names[2],
             mo = u.names[1],
@@ -247,7 +247,7 @@ pub fn export_csv(res: &AnalysisResults, dir: &Path, unit_system: UnitSystem) ->
         for g in &res.gust {
             let _ = writeln!(
                 s,
-                "{},{:.0},{},{},{},{},{},{},{},{},{},{},{},{}",
+                "{},{:.0},{},{},{},{},{},{},{},{},{},{},{},{},{}",
                 csv_escape(&g.mass_name),
                 g.altitude,
                 g.speed_name,
@@ -261,7 +261,11 @@ pub fn export_csv(res: &AnalysisResults, dir: &Path, unit_system: UnitSystem) ->
                 num(g.peak_bending[0] * u.moment),
                 num(g.root_bending_factor),
                 num(g.peak_shear[0] * u.force),
-                num(g.peak_torque[0] * u.moment)
+                num(g.peak_torque[0] * u.moment),
+                match &g.pitch {
+                    Some(pm) => format!("1,{},{},{}", num(pm.neutral_point), num(pm.neutral_point - pm.cg), num(pm.short_period)),
+                    None => "0,,,".to_string(),
+                }
             );
         }
         let p = dir.join("gust_response.csv");
@@ -414,8 +418,13 @@ pub fn export_json(res: &AnalysisResults, path: &Path) -> Result<(), String> {
                 "history": {
                     "time": thin(&g.history.t), "gust_velocity_tas": thin(&g.history.gust), "dn": thin(&g.history.dn),
                     "root_shear": thin(&g.history.root_shear), "root_bending": thin(&g.history.root_bending), "root_torque": thin(&g.history.root_torque),
-                    "tip_deflection": thin(&g.history.tip_deflection),
+                    "tip_deflection": thin(&g.history.tip_deflection), "pitch": thin(&g.history.pitch),
                 },
+                "pitch": g.pitch.as_ref().map(|pm| json!({
+                    "neutral_point_mac": pm.neutral_point, "centre_of_gravity_mac": pm.cg, "static_margin_mac": pm.neutral_point - pm.cg,
+                    "short_period": pm.short_period, "inertia": pm.inertia, "fuselage_moment_per_q": pm.body_moment,
+                    "tail": pm.tail.as_ref().map(|t| json!({"x": t.x, "area": t.area, "lift_slope": t.lift_slope, "downwash_gradient": t.downwash})),
+                })),
                 "tuned_gust": g.tuned.as_ref().map(|t| json!({
                     "reference_gust": t.u_ref, "flight_profile_factor": t.fg,
                     "gradient": t.gradients, "design_gust": t.u_ds, "dn": t.dn,
@@ -438,6 +447,8 @@ pub fn export_json(res: &AnalysisResults, path: &Path) -> Result<(), String> {
             "bending": "about the axis normal to the elastic axis, positive tip-up",
             "torque": "about the elastic axis, positive nose-up",
             "loads": "limit loads, right semi-wing, air plus inertia",
+            "dynamic_gust_cases": "cases of type DynamicGust, present when the dynamic gust loads are part of the envelope, hold 1 g flight plus (+) or minus (-) the largest dynamic increment of shear, bending and torque at every station, for the design gust (DYN) and the sweep of gust lengths (TUN); the three need not peak at the same instant, and every other result of such a case is that of 1 g flight",
+            "gust_pitch": "pitch of a gust point is null when the aircraft was free in heave only; otherwise the rigid aircraft's neutral point and centre of gravity as fractions of the MAC, the short period estimate in s, the pitch inertia in kg*m2 and the fuselage moment per radian and unit dynamic pressure in m3; history.pitch is the nose-up pitch angle in rad",
             "gust_response": "increments about 1 g flight; dynamic_increment is the largest value in either gust direction; history is thinned to about 200 points; tuned_gust is the sweep of gust lengths of 14 CFR / CS 25.341(a), null when switched off, with one entry per gradient distance and the largest increment over all of them at each station"
         },
         "aircraft": {
@@ -523,6 +534,14 @@ pub fn export_nastran(res: &AnalysisResults, path: &Path, case_ids: &[usize]) ->
     let n = mesh.n;
     let mut s = String::new();
     let _ = writeln!(s, "$ FlexLoads {} - stick model and limit loads for '{}'", env!("CARGO_PKG_VERSION"), p.name);
+    // A dynamic gust case holds peaks that need not occur together, so there is no set of
+    // applied loads that gives it.
+    let balanced: Vec<usize> = case_ids.iter().cloned().filter(|&id| res.case(id).map_or(true, |c| c.case.case_type != CaseType::DynamicGust)).collect();
+    if balanced.len() < case_ids.len() {
+        let _ = writeln!(s, "$ {} dynamic gust case(s) are left out: they hold peak loads that need not occur at the same", case_ids.len() - balanced.len());
+        let _ = writeln!(s, "$ instant, so no set of applied loads gives them. Their loads are in the CSV and JSON exports.");
+    }
+    let case_ids = &balanced[..];
     let _ = writeln!(s, "$ Units: N, m, kg. Right semi-wing, root clamped. Axes: x aft, y outboard, z up.");
     let _ = writeln!(s, "$ Each subcase = applied air loads (FORCE/MOMENT) + inertia relief (GRAV on CONM2).");
     let _ = writeln!(s, "SOL 101\nCEND\nTITLE = FlexLoads - {}\nECHO = NONE\nSPC = 1\nDISPLACEMENT = ALL\nFORCE = ALL", p.name);
@@ -846,6 +865,11 @@ th{background:#eef2f6;text-align:left;padding:6px 8px;border-bottom:1px solid #c
         let _ = write!(h, "</table><p class='note'>Required: no instability below {:.2} x VD. 'none' means nothing was found up to {:.1} x VD.</p>", p.criteria.aeroelastic_margin, p.settings.flutter_vmax_factor);
     }
     if !res.gust.is_empty() {
+        let in_envelope = res.dynamic_cases > 0;
+        let pitch_note = match res.gust.iter().filter_map(|g| g.pitch).min_by(|a, b| (a.neutral_point - a.cg).total_cmp(&(b.neutral_point - b.cg))) {
+            Some(pm) => format!("The aircraft heaves and pitches; smallest static margin {:.0} % MAC, with the neutral point of the rigid aircraft at {:.0} % MAC and a short period of about {:.1} s.", 100.0 * (pm.neutral_point - pm.cg), 100.0 * pm.neutral_point, pm.short_period),
+            None => "The aircraft heaves but does not pitch. Pitch would lower the first peak of a long gust and add a rebound, so treat the loads of the longest gusts with caution.".to_string(),
+        };
         h.push_str("<h2>Dynamic gust response</h2><table><tr><th>Mass case</th><th>Alt [m]</th><th>Speed</th><th>[m/s EAS]</th><th>Gust [m/s EAS]</th><th>Gradient [m]</th><th>&Delta;n Pratt</th><th>&Delta;n dynamic</th><th>Root bending, quasi-steady [kN m]</th><th>Root bending, dynamic [kN m]</th><th>Dynamic / quasi-steady</th></tr>");
         for g in &res.gust {
             let _ = write!(
@@ -865,7 +889,7 @@ th{background:#eef2f6;text-align:left;padding:6px 8px;border-bottom:1px solid #c
                 if g.root_bending_factor.is_nan() { "-".to_string() } else { format!("{:.2}", g.root_bending_factor) }
             );
         }
-        h.push_str("</table><p class='note'>Increments about 1 g flight, at limit load. 'Dynamic' is the largest value while the aircraft flies through a 1 - cosine gust with the wing free to vibrate; 'quasi-steady' is the gust case of the load envelope, which uses Pratt's formula. The envelope and the margins of safety above do not include the dynamic values.</p>");
+        let _ = write!(h, "</table><p class='note'>Increments about 1 g flight, at limit load. 'Dynamic' is the largest value while the aircraft flies through a 1 - cosine gust with the wing free to vibrate; 'quasi-steady' is the gust case of the load envelope, which uses Pratt's formula. {}{}</p>", if in_envelope { "The envelope and the margins of safety above include the dynamic values as the DYN cases: 1 g flight plus and minus the largest increment at every station." } else { "The envelope and the margins of safety above do not include the dynamic values." }, if res.gust.iter().any(|g| g.pitch.is_some()) { format!(" {}", pitch_note) } else { String::new() });
         if let Some(g) = res.gust.iter().filter(|g| !g.root_bending_factor.is_nan()).max_by(|a, b| a.root_bending_factor.partial_cmp(&b.root_bending_factor).unwrap()) {
             let _ = write!(h, "<p class='note'>The charts show the flight point with the largest ratio: {}, {:.0} m, {}.</p>", esc(&g.mass_name), g.altitude, g.speed_name);
             h.push_str(&svg_chart("Root bending increment during the gust", "time [s]", "N m", &g.history.t, &[("dynamic", "#2563a8", g.history.root_bending.clone()), ("quasi-steady", "#d9480f", vec![g.static_bending[0]; g.history.t.len()])]));
@@ -900,7 +924,7 @@ th{background:#eef2f6;text-align:left;padding:6px 8px;border-bottom:1px solid #c
                     worst = Some((total, g));
                 }
             }
-            h.push_str("</table><p class='note'>The sweep of gust lengths of 14 CFR / CS 25.341(a): 1 - cosine gusts with gradient distances from 30 ft to 350 ft, each with its own design gust velocity. The row shows the gust length that gives the largest root bending increment. The aircraft heaves but does not pitch. Pitch would lower the first peak of a long gust and add a rebound, so treat the loads of the longest gusts with caution. The envelope and the margins of safety above do not include these values.</p>");
+            let _ = write!(h, "</table><p class='note'>The sweep of gust lengths of 14 CFR / CS 25.341(a): 1 - cosine gusts with gradient distances from 30 ft to 350 ft, each with its own design gust velocity. The row shows the gust length that gives the largest root bending increment. {} {}</p>", pitch_note, if in_envelope { "The envelope and the margins of safety above include these values as the TUN cases." } else { "The envelope and the margins of safety above do not include these values." });
             if let Some((_, g)) = worst {
                 let t = g.tuned.as_ref().unwrap();
                 let _ = write!(h, "<p class='note'>The chart shows the flight point with the largest root bending in the gust: {}, {:.0} m, {}.</p>", esc(&g.mass_name), g.altitude, g.speed_name);

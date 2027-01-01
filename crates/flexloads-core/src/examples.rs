@@ -68,7 +68,7 @@ pub fn turboprop_transport() -> Project {
     p.point_masses = vec![PointMass { name: "Engine, propeller, nacelle".into(), eta: 4.05 / (0.5 * span), mass: 1000.0, x_offset: -2.0, pitch_inertia: 600.0 }];
     p.aileron = ControlSurface { enabled: true, eta_inboard: 0.74, eta_outboard: 0.98, chord_frac: 0.25, max_deflection_deg: 14.0 };
     // Fuselage length 27.17 m [P]; tail arm and area [E].
-    p.tail = TailGeometry { arm: 13.5, area: 11.7, fuselage_length: 27.17, fuselage_diameter: 2.87, wing_apex_x: 11.3, enabled: true };
+    p.tail = TailGeometry { arm: 13.5, area: 11.7, fuselage_length: 27.17, fuselage_diameter: 2.87, wing_apex_x: 11.3, enabled: true, ..Default::default() };
     p.criteria = DesignCriteria {
         basis: CertBasis::Part25Transport,
         vc_eas: 250.0 * KT, // VMO 250 kt [P]
@@ -80,6 +80,7 @@ pub fn turboprop_transport() -> Project {
         max_altitude: 7620.0, // 25,000 ft [P]
         altitude_stations: 4,
         include_tuned_gust: true,
+        gust_pitch: true,
         gust_mlw_ratio: 22350.0 / 23000.0,
         gust_mzfw_ratio: 21000.0 / 23000.0,
         ..Default::default()

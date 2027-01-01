@@ -433,11 +433,21 @@ pub struct TailGeometry {
     /// A balancing surface exists. A negative arm puts it ahead of the wing (canard). Switched
     /// off, the wing carries the whole load and pitch is left untrimmed (flying wing).
     pub enabled: bool,
+    /// Lift-curve slope of the balancing surface on its own area at low speed [1/rad]. Used
+    /// by the pitch freedom of the gust response.
+    pub lift_slope: f64,
+    /// Radius of gyration of the aircraft in pitch as a fraction of the fuselage length. Used
+    /// by the pitch freedom of the gust response.
+    pub pitch_gyration: f64,
+    /// Neutral point of the rigid aircraft as a fraction of the MAC, for the pitch freedom of
+    /// the gust response. Zero has it estimated from the wing, the balancing surface and the
+    /// fuselage.
+    pub neutral_point: f64,
 }
 
 impl Default for TailGeometry {
     fn default() -> Self {
-        TailGeometry { arm: 15.0, area: 22.0, fuselage_length: 30.0, fuselage_diameter: 2.9, wing_apex_x: 10.5, enabled: true }
+        TailGeometry { arm: 15.0, area: 22.0, fuselage_length: 30.0, fuselage_diameter: 2.9, wing_apex_x: 10.5, enabled: true, lift_slope: 4.0, pitch_gyration: 0.18, neutral_point: 0.0 }
     }
 }
 
@@ -526,6 +536,11 @@ pub struct DesignCriteria {
     pub gust_mlw_ratio: f64,
     /// Maximum zero-fuel weight over maximum take-off weight (R2 of 25.341). 1 gives no relief.
     pub gust_mzfw_ratio: f64,
+    /// The aircraft is free to pitch, as well as heave, in the dynamic gust response.
+    pub gust_pitch: bool,
+    /// The peak loads of the dynamic gust response join the load envelope and the margins of
+    /// safety as load cases of their own.
+    pub gust_loads_in_envelope: bool,
 }
 
 impl Default for DesignCriteria {
@@ -556,6 +571,8 @@ impl Default for DesignCriteria {
             include_tuned_gust: false,
             gust_mlw_ratio: 1.0,
             gust_mzfw_ratio: 1.0,
+            gust_pitch: false,
+            gust_loads_in_envelope: false,
         }
     }
 }
@@ -859,6 +876,15 @@ impl Project {
         if c.include_tuned_gust && !(c.gust_mlw_ratio > 0.0 && c.gust_mlw_ratio <= 1.0 && c.gust_mzfw_ratio > 0.0 && c.gust_mzfw_ratio <= 1.0) {
             e.push("The weight ratios of the tuned gust must be above 0 and at most 1.".into());
         }
+        if c.gust_pitch && !(self.tail.pitch_gyration > 0.0 && self.tail.pitch_gyration < 1.0 && self.tail.fuselage_length > 0.0) {
+            e.push("Pitch freedom in the gust response needs a fuselage length and a radius of gyration between 0 and 1 of it.".into());
+        }
+        if c.gust_pitch && self.tail.enabled && self.tail.lift_slope <= 0.0 {
+            e.push("The lift-curve slope of the balancing surface must be positive.".into());
+        }
+        if self.tail.neutral_point < 0.0 {
+            e.push("The neutral point cannot be negative. Enter 0 to have it estimated.".into());
+        }
         if self.tail.enabled && self.tail.arm.abs() < 1e-6 {
             e.push("The balancing surface needs an arm: positive for a tail, negative for a canard. Switch it off for a tailless aircraft.".into());
         }
@@ -903,6 +929,12 @@ impl Project {
         }
         if c.include_tuned_gust && !c.include_dynamic_gust {
             note("Tuned gust lengths are switched on without the dynamic gust response", "The sweep of gust lengths is part of the dynamic gust response, so it is not run. Switch the dynamic gust response on under Design Criteria > Gusts.");
+        }
+        if c.gust_pitch && !c.include_dynamic_gust {
+            note("Pitch freedom is switched on without the dynamic gust response", "Pitch freedom belongs to the dynamic gust response, so it has no effect. Switch the dynamic gust response on under Design Criteria > Gusts.");
+        }
+        if c.gust_loads_in_envelope && !c.include_dynamic_gust {
+            note("Gust loads in the envelope without the dynamic gust response", "There are no dynamic gust loads to add to the envelope. Switch the dynamic gust response on under Design Criteria > Gusts.");
         }
         if c.include_tuned_gust && c.basis != CertBasis::Part25Transport {
             note("Tuned gust lengths with a basis other than Part 25", "The reference gust velocities and the flight profile factor are those of 14 CFR / CS 25.341(a) for transport aircraft. Check that they are what your basis asks for.");
@@ -1041,6 +1073,8 @@ pub fn regional_transport() -> Project {
     p.criteria.include_tuned_gust = true;
     p.criteria.gust_mlw_ratio = 35500.0 / 38000.0;
     p.criteria.gust_mzfw_ratio = 33000.0 / 38000.0;
+    // The long gusts of that family need the aircraft free to pitch.
+    p.criteria.gust_pitch = true;
     p.mission = vec![
         MissionSegment::new("Initial climb", 1500.0, 0.35, 37800.0, 5850.0, 4.0),
         MissionSegment::new("Climb", 5000.0, 0.52, 37300.0, 5400.0, 12.0),
@@ -1095,7 +1129,7 @@ pub fn light_aircraft() -> Project {
     };
     p.fuel = FuelSystem { eta_inboard: 0.08, eta_outboard: 0.45, fuel_cg_frac: 0.35 };
     p.aileron = ControlSurface { enabled: true, eta_inboard: 0.58, eta_outboard: 0.96, chord_frac: 0.22, max_deflection_deg: 20.0 };
-    p.tail = TailGeometry { arm: 4.3, area: 3.1, fuselage_length: 8.2, fuselage_diameter: 1.2, wing_apex_x: 2.1, enabled: true };
+    p.tail = TailGeometry { arm: 4.3, area: 3.1, fuselage_length: 8.2, fuselage_diameter: 1.2, wing_apex_x: 2.1, enabled: true, ..Default::default() };
     p.criteria = DesignCriteria {
         basis: CertBasis::Part23Utility,
         vc_eas: 62.0,
@@ -1161,7 +1195,7 @@ pub fn hale_uav() -> Project {
     };
     p.fuel = FuelSystem { eta_inboard: 0.03, eta_outboard: 0.55, fuel_cg_frac: 0.40 };
     p.aileron = ControlSurface { enabled: true, eta_inboard: 0.75, eta_outboard: 0.97, chord_frac: 0.25, max_deflection_deg: 15.0 };
-    p.tail = TailGeometry { arm: 7.5, area: 5.5, fuselage_length: 13.0, fuselage_diameter: 1.1, wing_apex_x: 4.6, enabled: true };
+    p.tail = TailGeometry { arm: 7.5, area: 5.5, fuselage_length: 13.0, fuselage_diameter: 1.1, wing_apex_x: 4.6, enabled: true, ..Default::default() };
     p.criteria = DesignCriteria {
         basis: CertBasis::Custom,
         n_max_custom: 2.5,
@@ -1235,7 +1269,7 @@ pub fn goland_wing() -> Project {
     };
     p.fuel = FuelSystem { eta_inboard: 0.05, eta_outboard: 0.6, fuel_cg_frac: 0.4 };
     p.aileron = ControlSurface { enabled: true, eta_inboard: 0.65, eta_outboard: 0.95, chord_frac: 0.25, max_deflection_deg: 15.0 };
-    p.tail = TailGeometry { arm: 6.5, area: 4.5, fuselage_length: 11.0, fuselage_diameter: 1.3, wing_apex_x: 3.6, enabled: true };
+    p.tail = TailGeometry { arm: 6.5, area: 4.5, fuselage_length: 11.0, fuselage_diameter: 1.3, wing_apex_x: 3.6, enabled: true, ..Default::default() };
     p.criteria = DesignCriteria {
         basis: CertBasis::Custom,
         n_max_custom: 3.0,

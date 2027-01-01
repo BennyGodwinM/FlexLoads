@@ -452,6 +452,9 @@ pub enum CaseType {
     Mission,
     /// A case entered by the user.
     Custom,
+    /// Peak loads of the dynamic gust response about 1 g flight: the largest shear, bending
+    /// and torque at every station, which need not occur at the same instant.
+    DynamicGust,
 }
 
 #[derive(Clone, Debug, serde::Serialize)]
@@ -714,6 +717,19 @@ impl AeroelasticSolver {
             min_margin_node: 0,
             min_margin_mode: String::new(),
         };
+        self.compute_margins(&mut r);
+        r
+    }
+
+    /// Replaces the shear, bending and torque of a solved case and works out its margins
+    /// again. Everything else in the case is left as it was.
+    pub fn with_loads(&self, mut r: CaseResult, shear: Vec<f64>, bending: Vec<f64>, torque: Vec<f64>) -> CaseResult {
+        r.shear = shear;
+        r.bending = bending;
+        r.torque = torque;
+        r.min_margin = f64::NAN;
+        r.min_margin_node = 0;
+        r.min_margin_mode = String::new();
         self.compute_margins(&mut r);
         r
     }

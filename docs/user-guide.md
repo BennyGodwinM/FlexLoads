@@ -121,8 +121,8 @@ View > Appearance switches between the light theme and the OLED dark theme, whic
 | Fuel tanks | Span limits of the tank and the chordwise position of the fuel |
 | Point masses | Engines, stores and tip tanks: mass, span station, chordwise offset, pitch inertia |
 | Aileron | Span limits, chord fraction and design deflection |
-| Tail and fuselage | Whether a balancing surface exists and its arm (negative for a canard) |
-| Design criteria | Certification basis or custom load factors, VC, VD, MC, MD, CL limits, altitudes, gust velocities, the dynamic gust response and its gradient distance, the tuned gust lengths and their two weight ratios, required aeroelastic margin, which case families to generate |
+| Tail and fuselage | Whether a balancing surface exists and its arm (negative for a canard). For pitch freedom in the gust response: tail area and lift slope, fuselage length and diameter, the radius of gyration in pitch, and the neutral point if you have it (0 has it estimated) |
+| Design criteria | Certification basis or custom load factors, VC, VD, MC, MD, CL limits, altitudes, gust velocities, the dynamic gust response and its gradient distance, the tuned gust lengths and their two weight ratios, pitch freedom in the gust response, whether the dynamic gust loads join the envelope, required aeroelastic margin, which case families to generate |
 | Mass cases | Gross mass, wing fuel and centre of gravity for each loading; each can be switched off |
 | Mission profile | Flight segments with altitude, Mach number, mass and fuel |
 | User load cases | Your own flight points |
@@ -194,7 +194,7 @@ These are limits of the equations, not restrictions of the interface, and the pr
 | Spanwise Loads | Lift, shear, bending, torque, section CL, deflection and twist for the selected case against the envelope | Read a single case |
 | Loads Envelope | Maximum and minimum shear, bending and torque over all cases, and the bending-torque plot at a chosen station with its convex hull | Find the cases that size each station |
 | Stability | V-g and V-f curves, aileron effectiveness, and flutter, divergence and reversal boundaries against altitude | Judge aeroelastic clearance |
-| Gust Response | The aircraft flown through the design gust with the wing free to vibrate: gust, load factor and root bending against time, and shear, bending and torque along the span against the quasi-steady gust case and the static envelope. With tuned gust lengths switched on, also the peak root bending and load factor against gust length | See whether the quasi-steady gust cases cover the dynamic loads, and which gust length is the worst |
+| Gust Response | The aircraft flown through the design gust with the wing free to vibrate: gust, load factor and root bending against time, and shear, bending and torque along the span against the quasi-steady gust case and the envelope of the quasi-steady cases. With tuned gust lengths switched on, also the peak root bending and load factor against gust length. With pitch freedom, the first plot shows the gust as an angle with the pitch angle beside it, and a chip gives the static margin and the short period | See whether the quasi-steady gust cases cover the dynamic loads, and which gust length is the worst |
 | Margins | Lowest margin at every station, with the governing check and case | Find and fix a strength problem |
 | Mission | The flight profile and the loads met along it | Compare in-service loads with the design corners |
 
@@ -236,7 +236,7 @@ Home > Report writes one self-contained HTML file with the model summary, findin
 | Neutral JSON `flexloads.loads/1` | Model reference data, every case with its trim and spanwise loads, envelope, stability, findings | Fixed wing |
 | Neutral JSON `flexloads.rotorloads/1` | Rotor data, every case with controls, hub loads, blade bending, strain and margins, envelope, fan plot, findings | Rotorcraft |
 | CSV tables | Case table, spanwise loads per case, envelope, stability | Both |
-| NASTRAN deck | A stick model of the wing with one subcase per envelope-governing case | Fixed wing |
+| NASTRAN deck | A stick model of the wing with one subcase per envelope-governing case. Dynamic gust cases (DYN, TUN) are left out, because they are not balanced load sets | Fixed wing |
 
 All files are SI by default; a connector can request US units. The JSON files name their schema, list their units and are self-describing, so they are the best starting point for a conversion script.
 

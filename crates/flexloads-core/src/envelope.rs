@@ -82,6 +82,11 @@ pub struct AnalysisResults {
     /// Dynamic gust response at the design speeds; empty when it is switched off.
     pub gust: Vec<GustPoint>,
     pub envelope: EnvelopeData,
+    /// Envelope of the quasi-steady cases alone. The same as `envelope` unless the dynamic
+    /// gust loads are part of it.
+    pub static_envelope: EnvelopeData,
+    /// Number of dynamic gust cases, which stand at the end of `cases`.
+    pub dynamic_cases: usize,
     pub issues: Vec<Issue>,
     pub elapsed_seconds: f64,
     /// Heaviest wing (structure + items, no fuel), both sides [kg].
@@ -339,7 +344,7 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
         solver.p = p.clone();
         let envelope = build_envelope(solver.mesh.n, &[]);
         let n = rotor.cases.len();
-        let res = AnalysisResults { solver, cases: Vec::new(), vn: Vec::new(), stability: Vec::new(), gust: Vec::new(), envelope, issues, elapsed_seconds: start.elapsed().as_secs_f64(), wing_mass: 0.0, max_tip_deflection: 0.0, rotor: Some(rotor) };
+        let res = AnalysisResults { solver, cases: Vec::new(), vn: Vec::new(), stability: Vec::new(), gust: Vec::new(), static_envelope: envelope.clone(), envelope, dynamic_cases: 0, issues, elapsed_seconds: start.elapsed().as_secs_f64(), wing_mass: 0.0, max_tip_deflection: 0.0, rotor: Some(rotor) };
         progress(1.0, &format!("Analysis complete: {} rotor load cases in {:.2} s", n, res.elapsed_seconds));
         return Ok(res);
     }
@@ -422,8 +427,17 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
         }
     }
     progress(0.96, "Enveloping loads and checking margins");
-    let envelope = build_envelope(solver.mesh.n, &results);
-    let mut res = AnalysisResults { solver, cases: results, vn, stability: stab, gust: gust_points, envelope, issues: Vec::new(), elapsed_seconds: 0.0, wing_mass: 0.0, max_tip_deflection: 0.0, rotor: None };
+    let static_envelope = build_envelope(solver.mesh.n, &results);
+    let mut results = results;
+    let n_static = results.len();
+    if p.criteria.gust_loads_in_envelope {
+        for g in &gust_points {
+            results.extend(dynamic_cases(&solver, g, results.len()));
+        }
+    }
+    let envelope = if results.len() > n_static { build_envelope(solver.mesh.n, &results) } else { static_envelope.clone() };
+    let dynamic = results.len() - n_static;
+    let mut res = AnalysisResults { solver, cases: results, vn, stability: stab, gust: gust_points, envelope, static_envelope, dynamic_cases: dynamic, issues: Vec::new(), elapsed_seconds: 0.0, wing_mass: 0.0, max_tip_deflection: 0.0, rotor: None };
     build_issues(&mut res);
     if let Some(first) = gust_errors.first() {
         res.issues.push(Issue { severity: Severity::Warning, category: "Gust response".into(), title: format!("Dynamic gust response not computed at {} flight point(s)", gust_errors.len()), detail: first.clone(), case_id: None });
@@ -435,6 +449,37 @@ pub fn run(p: &Project, progress: &(dyn Fn(f64, &str) + Sync), cancel: &AtomicBo
     res.elapsed_seconds = start.elapsed().as_secs_f64();
     progress(1.0, &format!("Analysis complete: {} load cases in {:.2} s", res.cases.len(), res.elapsed_seconds));
     Ok(res)
+}
+
+/// The load cases that put one gust point of the dynamic response into the envelope: 1 g
+/// flight plus and minus the largest increment at every station, for the design gust (DYN)
+/// and, when it was flown, for the sweep of gust lengths (TUN). `count` is the number of
+/// cases already there; ids follow on from it.
+///
+/// Shear, bending and torque are each at their own peak, so a case is an envelope in itself
+/// and not a set of loads in balance. Everything else in it is that of 1 g flight.
+pub fn dynamic_cases(solver: &AeroelasticSolver, g: &GustPoint, count: usize) -> Vec<CaseResult> {
+    let Some(mc) = solver.p.mass_cases.iter().find(|m| m.name == g.mass_name) else { return Vec::new() };
+    let case = LoadCase { id: 0, label: String::new(), case_type: CaseType::DynamicGust, mass_name: g.mass_name.clone(), gross_mass: g.gross_mass, wing_fuel: g.wing_fuel, cg_frac: mc.cg_frac_mac, altitude: g.altitude, veas: g.veas, nz: 1.0, aileron_deg: 0.0, gust_ude: 0.0 };
+    let level = solver.solve(&case);
+    let mut sets = vec![("DYN", g.dn_dynamic, g.ude, &g.peak_shear, &g.peak_bending, &g.peak_torque)];
+    if let Some(t) = &g.tuned {
+        let dn = t.dn.iter().cloned().fold(0.0, f64::max);
+        sets.push(("TUN", dn, t.u_ds[t.critical_bending], &t.peak_shear, &t.peak_bending, &t.peak_torque));
+    }
+    let mut out = Vec::new();
+    for (tag, dn, ude, shear, bending, torque) in sets {
+        for sign in [1.0, -1.0] {
+            let add = |level: &[f64], peak: &[f64]| -> Vec<f64> { level.iter().zip(peak).map(|(l, p)| l + sign * p).collect() };
+            let mut r = solver.with_loads(level.clone(), add(&level.shear, shear), add(&level.bending, bending), add(&level.torque, torque));
+            r.case.id = count + out.len() + 1;
+            r.case.label = format!("{} {} {}", tag, if sign > 0.0 { "+" } else { "-" }, g.speed_name);
+            r.case.nz = 1.0 + sign * dn;
+            r.case.gust_ude = sign * ude;
+            out.push(r);
+        }
+    }
+    out
 }
 
 pub fn build_envelope(n: usize, cases: &[CaseResult]) -> EnvelopeData {
@@ -679,7 +724,7 @@ fn build_issues(r: &mut AnalysisResults) {
         // Worst overshoot of 1 g plus or minus the dynamic increment beyond the static envelope,
         // looked for where the envelope is not close to zero. Magnitudes are compared, because
         // the margins of safety use the magnitude of each load.
-        let env = &r.envelope;
+        let env = &r.static_envelope;
         // `tuned` looks at the sweep of gust lengths instead of the single design gust.
         let overshoot = |tuned: bool| -> Option<(f64, &str, usize, &GustPoint)> {
             let mut worst: Option<(f64, &str, usize, &GustPoint)> = None;
@@ -702,23 +747,44 @@ fn build_issues(r: &mut AnalysisResults) {
             }
             worst
         };
-        match overshoot(false) {
-            Some((ratio, name, k, g)) if ratio > 1.02 => push(
-                Severity::Warning,
-                "Gust response",
-                format!("Dynamic gust exceeds the static load envelope: {} {:+.0} %", name, 100.0 * (ratio - 1.0)),
-                format!(
-                    "At eta = {:.2} (y = {:.2} m), {}, {:.0} m, {}. The largest load of the static envelope at that station is exceeded by this much. The envelope and the margins of safety are built from the quasi-steady cases only, so they do not cover this. Compare the two under Gust response and allow for the difference when sizing.",
-                    k as f64 / n as f64,
-                    r.solver.mesh.y_node[k],
-                    g.mass_name,
-                    g.altitude,
-                    g.speed_name
+        // The same report for the design gust and for the sweep of gust lengths. With the
+        // dynamic loads in the envelope an excess is covered, so it is a note and not a warning.
+        let included = p.criteria.gust_loads_in_envelope;
+        let compare = |tuned: bool| -> (Severity, String, String) {
+            let (what, tag, inside) = if tuned { ("Tuned gust", "TUN", "the largest increment of the gust-length sweep") } else { ("Dynamic gust", "DYN", "the dynamic gust increment") };
+            match overshoot(tuned) {
+                Some((ratio, name, k, g)) if ratio > 1.02 => {
+                    let place = format!(
+                        "At eta = {:.2} (y = {:.2} m), {}, {:.0} m, {}. The largest load of the quasi-steady cases at that station is exceeded by this much.",
+                        k as f64 / n as f64,
+                        r.solver.mesh.y_node[k],
+                        g.mass_name,
+                        g.altitude,
+                        g.speed_name
+                    );
+                    if included {
+                        (
+                            Severity::Info,
+                            format!("{} raises the load envelope: {} {:+.0} %", what, name, 100.0 * (ratio - 1.0)),
+                            format!("{} The envelope and the margins of safety include these loads as the {} cases, so they are covered.", place, tag),
+                        )
+                    } else {
+                        (
+                            Severity::Warning,
+                            format!("{} exceeds the static load envelope: {} {:+.0} %", what, name, 100.0 * (ratio - 1.0)),
+                            format!("{} The envelope and the margins of safety are built from the quasi-steady cases only, so they do not cover this. Compare the two under Gust response and allow for the difference when sizing, or switch on \"Gust loads in the envelope\" under Design Criteria > Gusts.", place),
+                        )
+                    }
+                }
+                _ => (
+                    Severity::Ok,
+                    format!("{} loads stay inside the static load envelope", what),
+                    format!("1 g flight plus or minus {} does not exceed the largest enveloped shear, bending or torque of the quasi-steady cases by more than 2 % at any station.", inside),
                 ),
-                None,
-            ),
-            _ => push(Severity::Ok, "Gust response", "Dynamic gust loads stay inside the static load envelope".into(), "1 g flight plus or minus the dynamic gust increment does not exceed the largest enveloped shear, bending or torque by more than 2 % at any station.".into(), None),
-        }
+            }
+        };
+        let (severity, title, detail) = compare(false);
+        push(severity, "Gust response", title, detail, None);
 
         // Tuned discrete gusts: the most severe gust length, and whether the static envelope covers it.
         let ratio = |g: &GustPoint| g.tuned.as_ref().map_or(f64::NAN, |t| t.root_bending[t.critical_bending] / g.static_bending[0].abs().max(1e-9));
@@ -734,29 +800,35 @@ fn build_issues(r: &mut AnalysisResults) {
                 "Gust response",
                 format!("Tuned gust: root bending is largest for a gust gradient of {:.0} m", t.gradients[i]),
                 format!(
-                    "Largest root bending of the gust-length sweep of 14 CFR / CS 25.341(a): {}, {:.0} m, {} = {:.0} m/s EAS, gradient {:.0} m ({:.0} ft), design gust velocity {:.1} m/s EAS (reference {:.1} m/s, flight profile factor {:.2}). The increment is {:.2} x that of the quasi-steady gust case at the same point.{} The aircraft heaves but does not pitch. Pitch would lower the first peak of a long gust and add a rebound, so treat the loads of the longest gusts with caution.",
-                    g.mass_name, g.altitude, g.speed_name, g.veas, t.gradients[i], t.gradients[i] / 0.3048, t.u_ds[i], t.u_ref, t.fg, ratio(g), edge
+                    "Largest root bending of the gust-length sweep of 14 CFR / CS 25.341(a): {}, {:.0} m, {} = {:.0} m/s EAS, gradient {:.0} m ({:.0} ft), design gust velocity {:.1} m/s EAS (reference {:.1} m/s, flight profile factor {:.2}). The increment is {:.2} x that of the quasi-steady gust case at the same point.{} {}",
+                    g.mass_name, g.altitude, g.speed_name, g.veas, t.gradients[i], t.gradients[i] / 0.3048, t.u_ds[i], t.u_ref, t.fg, ratio(g), edge, if g.pitch.is_some() { "The aircraft heaves and pitches in these gusts." } else { "The aircraft heaves but does not pitch. Pitch would lower the first peak of a long gust and add a rebound, so treat the loads of the longest gusts with caution, or switch on pitch freedom under Design Criteria > Gusts." }
                 ),
                 None,
             );
-            match overshoot(true) {
-                Some((over, name, k, g)) if over > 1.02 => push(
-                    Severity::Warning,
-                    "Gust response",
-                    format!("Tuned gust exceeds the static load envelope: {} {:+.0} %", name, 100.0 * (over - 1.0)),
-                    format!(
-                        "At eta = {:.2} (y = {:.2} m), {}, {:.0} m, {}. The largest load of the static envelope at that station is exceeded by this much. The envelope and the margins of safety are built from the quasi-steady cases only, so they do not cover this. Compare the two under Gust response and allow for the difference when sizing.",
-                        k as f64 / n as f64,
-                        r.solver.mesh.y_node[k],
-                        g.mass_name,
-                        g.altitude,
-                        g.speed_name
-                    ),
-                    None,
-                ),
-                _ => push(Severity::Ok, "Gust response", "Tuned gust loads stay inside the static load envelope".into(), "1 g flight plus or minus the largest increment of the gust-length sweep does not exceed the largest enveloped shear, bending or torque by more than 2 % at any station.".into(), None),
-            }
+            let (severity, title, detail) = compare(true);
+            push(severity, "Gust response", title, detail, None);
         }
+    }
+    // Pitch freedom: say what the aircraft was taken to be, at the point with the least stability.
+    if let Some((g, pm)) = r.gust.iter().filter_map(|g| g.pitch.map(|pm| (g, pm))).min_by(|a, b| (a.1.neutral_point - a.1.cg).total_cmp(&(b.1.neutral_point - b.1.cg))) {
+        push(
+            Severity::Info,
+            "Gust response",
+            format!("Gust response with pitch: smallest static margin {:.0} % MAC", 100.0 * (pm.neutral_point - pm.cg)),
+            format!(
+                "The aircraft heaves and pitches in the gust. At {}, {:.0} m, {} = {:.0} m/s EAS: neutral point of the rigid aircraft at {:.0} % MAC, {}; centre of gravity at {:.0} % MAC; pitch inertia {:.0} kg m2; short period of about {:.1} s. The loads of the long gusts depend on these figures. Check them against the aircraft's stability data and enter the neutral point under Tail and Fuselage if you have it.",
+                g.mass_name,
+                g.altitude,
+                g.speed_name,
+                g.veas,
+                100.0 * pm.neutral_point,
+                if p.tail.neutral_point > 0.0 { "as entered" } else { "estimated from the wing, the balancing surface and the fuselage" },
+                100.0 * pm.cg,
+                pm.inertia,
+                pm.short_period
+            ),
+            None,
+        );
     }
 
     // Model validity notes

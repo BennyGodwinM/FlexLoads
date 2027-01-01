@@ -12,6 +12,7 @@
 | Disc loading | Thrust divided by disc area |
 | Divergence | Static instability in which aerodynamic twisting moment exceeds the torsional restoring moment |
 | Dynamic factor | Ratio of the root bending increment in the gust simulation to that of the quasi-steady gust case |
+| Dynamic gust case (DYN, TUN) | Load case holding 1 g flight plus or minus the largest dynamic gust increment of each load at every station |
 | Dynamic pressure q | Half the air density times true airspeed squared |
 | EAS | Equivalent airspeed: the sea-level speed with the same dynamic pressure |
 | EI, GJ | Bending and torsional stiffness of a beam section |
@@ -32,11 +33,14 @@
 | Margin of safety | Allowable divided by applied, minus one. Negative means failure |
 | MTOW, MLW, MZFW, OEW | Maximum take-off, landing and zero-fuel weight; operating empty weight |
 | N/rev | A frequency of N times the rotor speed |
+| Neutral point | Centre of gravity position at which the aircraft has no pitch stability; stable when the centre of gravity is ahead of it |
 | PHAA, PLAA | Positive high and low angle-of-attack corners of the V-n diagram |
 | p-k method | Flutter solution that iterates frequency and damping at each speed |
 | Prandtl-Glauert | Subsonic compressibility correction for linear aerodynamics |
 | Rotor-limited | A case solved at the highest thrust the rotor reaches, below the load factor asked for |
+| Short period | The fast pitch oscillation of an aircraft about its centre of gravity |
 | Solidity | Blade area divided by disc area |
+| Static margin | Distance from the centre of gravity forward of the neutral point, as a share of the MAC |
 | Stick model | A beam representation of a wing or fuselage |
 | Strip theory | Aerodynamics computed section by section without spanwise interaction |
 | Tip-path plane | The plane traced by the blade tips |

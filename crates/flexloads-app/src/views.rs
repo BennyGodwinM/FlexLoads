@@ -103,6 +103,7 @@ fn type_name(t: CaseType) -> &'static str {
         CaseType::Level => "Level flight",
         CaseType::Mission => "Mission",
         CaseType::Custom => "User case",
+        CaseType::DynamicGust => "Dynamic gust",
     }
 }
 
@@ -114,6 +115,7 @@ fn case_color(t: CaseType) -> Color32 {
         CaseType::Level => SERIES[7],
         CaseType::Mission => SERIES[4],
         CaseType::Custom => SERIES[5],
+        CaseType::DynamicGust => SERIES[3],
     }
 }
 
@@ -311,6 +313,7 @@ impl App {
                     (CaseType::Roll, "Roll cases", MarkerShape::Square),
                     (CaseType::Level, "Level flight", MarkerShape::Up),
                     (CaseType::Custom, "User cases", MarkerShape::Cross),
+                    (CaseType::DynamicGust, "Dynamic gust cases", MarkerShape::Asterisk),
                 ] {
                     let flyable: Vec<[f64; 2]> = cases.iter().filter(|c| c.case.case_type == t && !c.stall_limited).map(|c| [c.case.veas, c.case.nz]).collect();
                     let stalled: Vec<[f64; 2]> = cases.iter().filter(|c| c.case.case_type == t && c.stall_limited).map(|c| [c.case.veas, c.case.nz]).collect();
@@ -494,7 +497,7 @@ impl App {
                 let hull = convex_hull(&tx, &by);
                 let size = Vec2::new(right_w, (page.rest(ui).y - 6.0).max(160.0));
                 let out = plot("potato", "Torque [kN m]", "Bending moment [kN m]", size).show(ui, |pu| {
-                    for t in [CaseType::Maneuver, CaseType::Gust, CaseType::Roll, CaseType::Level, CaseType::Mission, CaseType::Custom] {
+                    for t in [CaseType::Maneuver, CaseType::Gust, CaseType::Roll, CaseType::Level, CaseType::Mission, CaseType::Custom, CaseType::DynamicGust] {
                         let p: Vec<[f64; 2]> = flyable.iter().enumerate().filter(|(_, c)| c.case.case_type == t).map(|(i, _)| [tx[i], by[i]]).collect();
                         if !p.is_empty() {
                             pu.points(Points::new(PlotPoints::from(p)).color(case_color(t).gamma_multiply(0.75)).radius(2.6_f32).name(type_name(t)));
@@ -642,10 +645,20 @@ impl App {
                 let ratio = t.root_bending[i] / g.static_bending[0].abs().max(1e-9);
                 chip(ui, &th, if ratio > 1.02 { th.warn } else { th.ok }, "Tuned gust", format!("worst at {:.0} m gradient, {:.1} m/s EAS: root bending {:.2} x quasi-steady", t.gradients[i], t.u_ds[i], ratio));
             }
+            if let Some(pm) = &g.pitch {
+                let peak = g.history.pitch.iter().fold(0.0_f64, |m, v| m.max(v.abs())).to_degrees();
+                chip(ui, &th, th.info, "Pitch", format!("static margin {:.0} % MAC, short period {:.1} s, up to {:.1} deg", 100.0 * (pm.neutral_point - pm.cg), pm.short_period, peak));
+            }
+            if res.dynamic_cases > 0 {
+                chip(ui, &th, th.info, "Envelope", if g.tuned.is_some() { "includes these loads as the DYN and TUN cases".to_string() } else { "includes these loads as the DYN cases".to_string() });
+            }
         });
         let g = &res.gust[self.gust_index];
         let h = &g.history;
-        let env = &res.envelope;
+        // The grey lines stay those of the quasi-steady cases, so that the comparison holds
+        // when the dynamic loads are part of the envelope.
+        let env = &res.static_envelope;
+        let vtas = g.veas * (flexloads_core::solver::RHO0 / flexloads_core::solver::isa(g.altitude).0).sqrt();
         let yn = res.mesh().y_node.clone();
         let kn = |v: &[f64]| v.iter().map(|x| x / 1000.0).collect::<Vec<f64>>();
         // With the sweep of gust lengths there is a fourth column: the peaks against gust length.
@@ -655,10 +668,21 @@ impl App {
             // Four columns are narrow: titles that fit on one line.
             titles = vec!["Gust velocity [m/s, true]", "Load factor increment", "Root bending increment [kN m]", "Root bending by gust length", "Shear along the span [kN]", "Bending along the span [kN m]", "Torque along the span [kN m]", "Load factor by gust length"];
         }
+        if g.pitch.is_some() {
+            // The gust as an angle, so that the pitch can be read against it.
+            titles[0] = "Gust angle and pitch [deg]";
+        }
         let area = page.rest(ui);
         // Cell numbers of the three-column layout; 6 and 7 are the two sweep plots.
         let cell = move |i: usize| if cols == 3 { i } else { [0, 1, 2, 6, 3, 4, 5, 7][i] };
         cells(ui, &th, cols, &titles, area, |ui, i, size| match cell(i) {
+            0 if g.pitch.is_some() => {
+                let deg = |v: &[f64], scale: f64| v.iter().map(|x| (x * scale).to_degrees()).collect::<Vec<f64>>();
+                plot("gust_u", "Time [s]", "Angle [deg]", size).link_axis("gust_t", true, false).show(ui, |pu| {
+                    pu.line(Line::new(pts(h.t.clone(), deg(&h.gust, 1.0 / vtas))).color(SERIES[1]).width(2.0_f32).name("Gust velocity / flight speed"));
+                    pu.line(Line::new(pts(h.t.clone(), deg(&h.pitch, 1.0))).color(SERIES[4]).width(2.0_f32).name("Pitch, nose up"));
+                });
+            }
             0 => {
                 plot("gust_u", "Time [s]", "Gust velocity", size).link_axis("gust_t", true, false).show(ui, |pu| {
                     pu.line(Line::new(pts(h.t.clone(), h.gust.clone())).color(SERIES[1]).width(2.0_f32).name("Gust"));

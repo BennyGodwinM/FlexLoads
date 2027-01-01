@@ -39,7 +39,7 @@ Under the editor, the **Selected load case** card summarises the case all result
 | Spanwise Loads | Read lift, shear, bending, torque, section CL and deflection of the selected case against the envelope |
 | Loads Envelope | See the maximum and minimum loads and the bending-torque interaction plot at any station |
 | Stability | Read flutter (V-g and V-f), aileron effectiveness and the boundaries over altitude |
-| Gust Response | Follow the aircraft through the design gust with the wing free to vibrate, and compare the loads with the quasi-steady gust case and the envelope. With tuned gust lengths switched on, see which gust length is the worst |
+| Gust Response | Follow the aircraft through the design gust with the wing free to vibrate, and compare the loads with the quasi-steady gust case and the envelope. With tuned gust lengths switched on, see which gust length is the worst; with pitch freedom, see the aircraft pitch |
 | Margins | Find where and why the lowest margin of safety occurs |
 | Mission | Follow loads along the mission profile |
 

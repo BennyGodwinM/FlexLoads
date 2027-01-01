@@ -552,14 +552,21 @@ impl App {
         let mut changed = grid(ui, &th, "g_tail", |g| {
             g.check("Balancing surface", &mut t.enabled, "Tail or canard that trims the aircraft in pitch. Switch off for a tailless aircraft: the wing then carries the whole load and pitch is left untrimmed");
             g.num("Arm", &mut t.arm, 1.0, "m", 2, "Wing quarter-MAC to the aerodynamic centre of the balancing surface. Positive = tail behind the wing, negative = canard ahead of it");
-            g.num("Tail area", &mut t.area, 1.0, "m2", 2, "Used for display only");
+            g.num("Tail area", &mut t.area, 1.0, "m2", 2, "Used for display, and for the pitch freedom of the gust response");
         });
-        theme::section(ui, &th, "Fuselage (display)");
+        theme::section(ui, &th, "Fuselage");
         changed |= grid(ui, &th, "g_fus", |g| {
-            g.num("Length", &mut t.fuselage_length, 1.0, "m", 2, "");
+            g.num("Length", &mut t.fuselage_length, 1.0, "m", 2, "Used for display, and with the diameter for the fuselage's moment in the pitch freedom of the gust response");
             g.num("Diameter", &mut t.fuselage_diameter, 1.0, "m", 2, "");
             g.num("Wing apex station", &mut t.wing_apex_x, 1.0, "m", 2, "Distance from the nose to the wing root leading edge");
         });
+        theme::section(ui, &th, "Pitch in a gust");
+        changed |= grid(ui, &th, "g_pitch", |g| {
+            g.num("Radius of gyration", &mut t.pitch_gyration, 100.0, "% length", 1, "Radius of gyration of the aircraft in pitch, as a share of the fuselage length. It gives the pitch inertia: mass x radius squared. Transport aircraft lie near 17 to 19 %");
+            g.num("Tail lift slope", &mut t.lift_slope, 1.0, "1/rad", 2, "Lift-curve slope of the balancing surface on its own area, at low speed. About 4 for a tail of aspect ratio 4 to 5");
+            g.num("Neutral point", &mut t.neutral_point, 100.0, "% MAC", 1, "Neutral point of the rigid aircraft, if you have it from stability work. Leave 0 to have it estimated from the wing, the balancing surface and the fuselage. The Findings page reports the value used");
+        });
+        note(ui, &th, th.muted, icon::INFO, "Used only when pitch freedom is switched on under Design Criteria > Gusts.");
         changed
     }
 
@@ -622,6 +629,8 @@ impl App {
             g.check("Tuned gust lengths", &mut c.include_tuned_gust, "14 CFR / CS 25.341(a): flies a family of gusts with gradient distances from 30 ft to 350 ft at each gust speed and reports the worst. Needs the dynamic gust response");
             g.num("Landing / take-off weight", &mut c.gust_mlw_ratio, 1.0, "-", 3, "Maximum landing weight divided by maximum take-off weight (R1 of 25.341). It lowers the design gust velocity at low altitude; 1 gives no relief");
             g.num("Zero-fuel / take-off weight", &mut c.gust_mzfw_ratio, 1.0, "-", 3, "Maximum zero-fuel weight divided by maximum take-off weight (R2 of 25.341). 1 gives no relief");
+            g.check("Pitch freedom", &mut c.gust_pitch, "Lets the aircraft pitch as well as heave in the dynamic gust response, with the balancing surface meeting the gust later than the wing. Needs the dynamic gust response. The pitch data are under Tail and Fuselage");
+            g.check("Gust loads in the envelope", &mut c.gust_loads_in_envelope, "Adds the peak loads of the dynamic gust response to the load envelope and the margins of safety, as DYN load cases (and TUN for the tuned gust lengths). Needs the dynamic gust response");
         });
         theme::section(ui, &th, "Generated case families");
         changed |= grid(ui, &th, "g_crit_fam", |g| {
@@ -1048,6 +1057,7 @@ impl App {
                         CaseType::Level => "Level",
                         CaseType::Mission => "Mission",
                         CaseType::Custom => "User",
+                        CaseType::DynamicGust => "Dyn. gust",
                     };
                     let ms_color = if c.min_margin.is_nan() || c.stall_limited {
                         th.muted

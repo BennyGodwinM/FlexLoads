@@ -34,7 +34,7 @@ Schema name `flexloads.loads/1`. One file with:
 | strip_airloads.csv | Lift and section CL per case and strip |
 | loads_envelope.csv | Maximum and minimum loads per station with governing cases |
 | aeroelastic_stability.csv | Flutter, divergence and reversal per mass case and altitude |
-| gust_response.csv | Dynamic gust response per flight point: load factor and root load increments next to the quasi-steady values |
+| gust_response.csv | Dynamic gust response per flight point: load factor and root load increments next to the quasi-steady values, and with pitch freedom the neutral point, static margin and short period |
 | gust_response_stations.csv | The same per station: 1 g, quasi-steady increment and dynamic increment of shear, bending and torque, and the largest increment of the tuned gust lengths when they are switched on |
 | gust_tuned.csv | Tuned gust lengths: one row per gust length and flight point with the design gust velocity, the peak load factor and root load increments, and which loads peak at that length |
 | issues.csv | The findings |
@@ -43,7 +43,7 @@ Schema name `flexloads.loads/1`. One file with:
 
 A stick model of the semi-wing: GRID points on the elastic axis, CBAR elements with PBAR and MAT1 properties, CONM2 masses, and one SUBCASE per envelope-governing case. Each subcase combines the aerodynamic FORCE and MOMENT cards with a GRAV card for the load factor through a LOAD card. Fields are 8 characters wide.
 
-Check the deck in your pre-processor before use: card conventions differ between NASTRAN versions.
+Check the deck in your pre-processor before use: card conventions differ between NASTRAN versions. Dynamic gust cases (DYN and TUN) are not in the deck, because they hold peak loads that need not occur together; a comment at the top says how many were left out. Their loads are in the CSV and JSON files.
 
 ## Station-table import
 

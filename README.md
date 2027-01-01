@@ -14,7 +14,7 @@ It is written in Rust, runs offline as a single program with no runtime to insta
 
 - Static aeroelastic trim: a vortex-lattice (Weissinger) or strip-theory wing coupled to a bending and torsion beam, solved for the flexible shape.
 - Load cases for the full envelope: V-n manoeuvre cases, Pratt gusts, rolling cases and mission segments, for every mass case and altitude, under Part 25, Part 23 or your own criteria.
-- Dynamic gust response: the aircraft flown through the design gust in time, with heave and the wing modes, next to the quasi-steady gust cases. Optionally the tuned family of gust lengths of 14 CFR / CS 25.341(a).
+- Dynamic gust response: the aircraft flown through the design gust in time, with heave, optional pitch and the wing modes, next to the quasi-steady gust cases. Optionally the tuned family of gust lengths of 14 CFR / CS 25.341(a), and optionally with the peak dynamic loads added to the envelope and the margins.
 - Shear, bending and torque along the span, the loads envelope, and margins of safety for covers, webs and skin buckling of a wing box.
 - Divergence, aileron reversal and flutter (p-k method with Theodorsen aerodynamics).
 

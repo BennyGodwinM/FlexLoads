@@ -37,7 +37,7 @@ The derived gust velocities (66, 50 and 25 ft/s at VB, VC and VD) reduce with al
 
 Pratt's formula treats the aircraft as rigid. The dynamic gust response flies the same gust in time, at VB, VC and VD of every mass case and altitude, with the aircraft free to heave and the wing free to vibrate in its normal modes. The gust is a "1 - cosine" bump; its gradient distance is 12.5 mean chords unless you change it under Design criteria > Gusts.
 
-The result stands next to the quasi-steady gust case. It does **not** add load cases: the envelope, the margins and the NASTRAN deck are still built from the quasi-steady cases. A finding tells you when the dynamic loads exceed the envelope. Switch the simulation off under Design criteria > Gusts if you do not need it.
+The result stands next to the quasi-steady gust case. By default it does **not** add load cases: the envelope, the margins and the NASTRAN deck are built from the quasi-steady cases, and a finding tells you when the dynamic loads exceed that envelope. The section after next shows how to add them. Switch the simulation off under Design criteria > Gusts if you do not need it.
 
 Lift does not follow a gust at once. By default the simulation uses the lift build-up of a two-dimensional aerofoil. **Solver Settings > Lift build-up** switches to the published functions for a finite wing, chosen by aspect ratio. Run both if you want to see how much the assumption matters for your wing; on a transport wing the difference is a few per cent.
 
@@ -47,7 +47,23 @@ Current transport rules (14 CFR 25.341 and CS 25.341) do not fix the length of t
 
 Two ratios lower the gust velocity at low altitude: maximum landing weight and maximum zero-fuel weight, each divided by maximum take-off weight. Leave them at 1 if you do not know them; that gives the highest gust velocity.
 
-Read the result with one caution. The aircraft in the simulation heaves but does not pitch. A real aircraft pitches into a long gust, which lowers the first peak and adds a rebound of the opposite sign once the gust has passed. Treat the loads of the longest gusts as uncertain. Like the dynamic gust response, the sweep adds no load cases and does not change the envelope or the margins.
+Like the dynamic gust response, the sweep by itself adds no load cases and does not change the envelope or the margins.
+
+## Pitch freedom and gust loads in the envelope
+
+Two more switches under **Design criteria > Gusts** take the gust response further. Both are off in a new project.
+
+**Pitch freedom** lets the aircraft pitch as well as heave. Without it, the long gusts of the tuned family are flown by an aircraft that cannot turn into them. With it, the aircraft turns nose-down into an up-gust. That lowers the first peak of the wing loads, and it leaves the aircraft nose-down when the gust has passed, so a rebound of the opposite sign follows. The size of the rebound depends on how stable the aircraft is. The program estimates this from the wing, the tail and the fuselage, and a finding reports what it used:
+
+1. Switch on **Pitch freedom** and run the analysis.
+2. Open Findings and read **Gust response with pitch**. It gives the neutral point, the smallest static margin and the short period.
+3. Compare them with the stability data of your aircraft. If you know the neutral point, enter it under **Tail and fuselage > Pitch in a gust**. The same panel holds the radius of gyration in pitch and the lift slope of the tail.
+
+A flight point whose centre of gravity lies behind the neutral point is not simulated, and a finding says so.
+
+**Gust loads in the envelope** adds the dynamic loads to the design loads. Each flight point of the gust response becomes load cases named DYN (and TUN for the tuned gust lengths), one up and one down. They appear in the Load Cases table, the envelope, the margins and the list of critical cases. A DYN or TUN case holds the largest shear, bending and torque at every station together, although these peaks need not occur at the same instant. That is on the safe side. It also means the case is not a balanced set of loads: its angle of attack, lift distribution and deflection are those of 1 g flight, and it is left out of the NASTRAN deck.
+
+Switch it on when you want the margins to cover the dynamic gust. Leave it off to see the quasi-steady design loads on their own.
 
 ## Mission cases
 
