@@ -10,7 +10,7 @@ It couples the air loads to the structure's own bending and twisting (a fluid-st
 2. **Describe the aircraft.** Click an item in the Model Browser on the left; its values appear in the Properties panel on the right. Hover any label for an explanation.
 3. **Run.** Press **F5** or Home > Run Envelope. A few hundred load cases and the flutter sweeps finish in well under a second.
 4. **Read the findings.** The Findings tab at the bottom lists what is wrong, in order of severity. Click a finding to jump to the case and the page that explains it.
-5. **Look at the governing case.** The 3D View shows the deformed wing with a result contour; the other tabs show the V-n diagram, spanwise loads, the loads envelope, stability and margins.
+5. **Look at the governing case.** The 3D View shows the deformed wing with a result contour; the other tabs show the V-n diagram, spanwise loads, the loads envelope, stability, the gust response and margins.
 6. **Hand the loads on.** Interfaces exports the loads as neutral JSON, CSV tables or a NASTRAN deck, and writes them to the exchange folder of a configured tool.
 
 ## What you get
@@ -22,6 +22,7 @@ It couples the air loads to the structure's own bending and twisting (a fluid-st
 | Maximum and minimum loads over all cases, and which case governs | Loads Envelope |
 | Margins of safety of the wing box at ultimate load | Margins |
 | Flutter speed, divergence speed, aileron reversal speed | Stability |
+| Gust loads with the wing free to vibrate, next to the quasi-steady gust cases | Gust Response |
 | A plain-language list of structural and aeroelastic issues | Findings |
 
 For a rotorcraft project the pages are Rotor Performance, Blade Loads, Fan Plot and Airframe, and the findings cover blade strength, vibratory strain, resonance and arm strength.

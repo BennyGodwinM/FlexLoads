@@ -9,6 +9,7 @@ Findings are sorted by severity. Each one names the governing case and the numbe
 | Strength | A margin of safety below zero (error) or below +0.10 (warning) |
 | Deformation | Tip deflection above 10 % of the semi-span (information), above 15 % (warning) |
 | Flutter, Divergence, Aileron reversal | The speed lies below the required multiple of VD (error) or within 10 % of it (warning) |
+| Gust response | The dynamic gust loads exceed the static envelope by more than 2 % (warning); the largest ratio of dynamic to quasi-steady root bending (information) |
 | Envelope | Cases that are stall-limited or above the compressibility limit |
 | Aerodynamics | Flexibility changes the lift-curve slope by more than 15 % |
 
@@ -41,6 +42,17 @@ A single station must carry bending and torque at the same time. The bending-tor
 - **Aileron effectiveness** falls from 1 at low speed; reversal is where it reaches zero.
 - **Boundaries over altitude** puts flutter, divergence and reversal against VD and the required margin, in equivalent airspeed.
 
+## The gust response page
+
+Choose a flight point at the top. Everything on the page is an **increment about 1 g flight**.
+
+- **Gust velocity** is the bump the aircraft flies through.
+- **Load factor increment** is the acceleration of the fuselage. The dashed line is Pratt's value.
+- **Root bending increment** rings after the gust has passed: that is the first bending mode. The dashed line is the quasi-steady gust case.
+- **Shear, bending and torque along the span** show 1 g flight, 1 g plus and minus the quasi-steady gust, 1 g plus and minus the dynamic gust, and the static envelope. Where the dynamic curve lies outside the envelope, the envelope does not cover the gust.
+
+The ratio of dynamic to quasi-steady root bending is the dynamic factor. It is largest when the time to cross the gust is close to the period of the first bending mode, which usually means high true airspeed at altitude.
+
 ## What to do about a problem
 
 | Finding | Typical remedies |
@@ -51,6 +63,7 @@ A single station must carry bending and torque at the same time. The bending-tor
 | Flutter | Raise torsional stiffness (skin thickness), move mass forward of the elastic axis |
 | Divergence | Raise torsional stiffness, move the elastic axis forward, add aft sweep |
 | Aileron reversal | Raise torsional stiffness, move the aileron inboard |
+| Dynamic gust beyond the envelope | Size the affected stations for the dynamic value: the margins shown do not include it. A stiffer wing in bending moves the first mode away from the gust |
 | Large deflection | Raise bending stiffness; treat linear results with caution |
 
 Change the value in the Properties panel and press F5. A run takes less than a second, so iterating is cheap.

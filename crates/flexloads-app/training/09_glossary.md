@@ -11,6 +11,7 @@
 | Coning | The upward angle the blades take under thrust |
 | Disc loading | Thrust divided by disc area |
 | Divergence | Static instability in which aerodynamic twisting moment exceeds the torsional restoring moment |
+| Dynamic factor | Ratio of the root bending increment in the gust simulation to that of the quasi-steady gust case |
 | Dynamic pressure q | Half the air density times true airspeed squared |
 | EAS | Equivalent airspeed: the sea-level speed with the same dynamic pressure |
 | EI, GJ | Bending and torsional stiffness of a beam section |
@@ -20,6 +21,7 @@
 | Figure of merit | Ideal hover power divided by actual power |
 | Flap | Blade motion out of the plane of rotation |
 | Flutter | Dynamic instability in which structural modes extract energy from the airflow |
+| Gradient distance | Distance over which a 1 - cosine gust rises from zero to its peak velocity |
 | Hingeless, articulated | A blade clamped to the hub, or attached through a flap hinge |
 | Induced velocity | The air speed the rotor adds through the disc to produce thrust |
 | Limit load | The largest load expected in service |

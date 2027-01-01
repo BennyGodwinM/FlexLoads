@@ -33,6 +33,12 @@ Gust cases use the Pratt discrete-gust formula. The load factor increment is pro
 
 The derived gust velocities (66, 50 and 25 ft/s at VB, VC and VD) reduce with altitude above 20000 ft.
 
+## Dynamic gust response
+
+Pratt's formula treats the aircraft as rigid. The dynamic gust response flies the same gust in time, at VB, VC and VD of every mass case and altitude, with the aircraft free to heave and the wing free to vibrate in its normal modes. The gust is a "1 - cosine" bump; its gradient distance is 12.5 mean chords unless you change it under Design criteria > Gusts.
+
+The result stands next to the quasi-steady gust case. It does **not** add load cases: the envelope, the margins and the NASTRAN deck are still built from the quasi-steady cases. A finding tells you when the dynamic loads exceed the envelope. Switch the simulation off under Design criteria > Gusts if you do not need it.
+
 ## Mission cases
 
 Each mission segment adds five flight-point cases at its own weight, fuel, Mach number and altitude: 1 g, design gust up and down, and limit manoeuvre up and down. They show the loads the aircraft actually meets along a flight, next to the corner cases of the design envelope.

@@ -23,7 +23,7 @@ Schema name `flexloads.loads/1`. One file with:
 - the spanwise stations,
 - every load case: flight condition, trim, and shear, bending, torque, deflection, twist and margin per station,
 - the loads envelope with the governing case per station,
-- V-n data, stability results and findings.
+- V-n data, stability results, the dynamic gust response and findings.
 
 ## CSV tables
 
@@ -34,6 +34,8 @@ Schema name `flexloads.loads/1`. One file with:
 | strip_airloads.csv | Lift and section CL per case and strip |
 | loads_envelope.csv | Maximum and minimum loads per station with governing cases |
 | aeroelastic_stability.csv | Flutter, divergence and reversal per mass case and altitude |
+| gust_response.csv | Dynamic gust response per flight point: load factor and root load increments next to the quasi-steady values |
+| gust_response_stations.csv | The same per station: 1 g, quasi-steady increment and dynamic increment of shear, bending and torque |
 | issues.csv | The findings |
 
 ## NASTRAN bulk data
