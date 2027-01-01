@@ -478,6 +478,7 @@ Findings are raised for negative or low margins, flutter, divergence or reversal
 - Pratt, K. G., and Walker, W. G., A Revised Gust-Load Formula, NACA Report 1206, 1954.
 - Jones, R. T., The Unsteady Lift of a Wing of Finite Aspect Ratio, NACA Report 681, 1940 (approximation of the Wagner function).
 - Sears, W. R., and Sparks, B. O., On the Reaction of an Elastic Wing to Vertical Gusts, Journal of the Aeronautical Sciences, 1941 (approximation of the Kussner function).
+- Houbolt, J. C., A Recurrence Matrix Solution for the Dynamic Response of Aircraft in Gusts, NACA Report 1010, 1951 (the flexible aircraft the gust response is checked against).
 - Bisplinghoff, R. L., Ashley, H., and Halfman, R. L., Aeroelasticity, 1955.
 - Hassig, H. J., An Approximate True Damping Solution of the Flutter Equation by Determinant Iteration, Journal of Aircraft, 1971 (the p-k method).
 - Katz, J., and Plotkin, A., Low-Speed Aerodynamics, 2001.

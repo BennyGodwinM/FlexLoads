@@ -1,6 +1,6 @@
 # Validation
 
-Every numerical building block of FlexLoads is checked against a closed-form result or a published benchmark. The same 44 checks run in three places: Analysis > Validation Suite in the workbench, `flexloads-cli selftest` on the command line, and as an automated test when the program is built. A release is not made unless all of them pass.
+Every numerical building block of FlexLoads is checked against a closed-form result or a published benchmark. The same 48 checks run in three places: Analysis > Validation Suite in the workbench, `flexloads-cli selftest` on the command line, and as an automated test when the program is built. A release is not made unless all of them pass.
 
 This chapter lists what is checked, to what accuracy, and, just as important, what is not.
 
@@ -48,10 +48,16 @@ The reference at aspect ratio 6 is a value between the lifting-line and lifting-
 | An aft-swept wing has a lower flexible than rigid lift-curve slope | Sign of the bend-twist coupling | pass or fail |
 | Gust factor of the rigid aircraft in the gust simulation, at mass ratios 15, 40 and 120 | Pratt and Walker's `0.88 mu / (5.3 + mu)`, itself a curve fit | -1.4, -0.8 and -0.5 % |
 | Wing lift at the end of a long sharp-edged gust on an aircraft too heavy to move | Static aeroelastic solution of the same wing | -0.05 % |
+| Flexible aircraft in a sharp-edged gust: fuselage rise, mid-wing and outer-wing deflection after 0.18 s | Example aircraft of Houbolt, NACA Report 1010 (1951), figure 9; values measured on the scanned figure, good to about 2 % | +2.1, +1.1 and +2.3 % |
+| The same aircraft: wing bending moment at the inboard station after 0.16 s | The same report, station loads of figure 10 | -2.3 % |
 
 ### The Goland wing
 
 The Goland wing is the standard flutter benchmark: a uniform, unswept cantilever 6.096 m long with a 1.829 m chord, elastic axis at 33 % chord and section centre of gravity at 43 %. With two-dimensional incompressible unsteady aerodynamics its exact flutter speed is 137.2 m/s at 70.7 rad/s. Home > New > Goland wing loads it so that the V-g plot can be inspected directly.
+
+The flexible-aircraft check reproduces the example of NACA Report 1010: six concentrated weights on the semi-span, bending stiffness and chord given at six stations, a rigid fuselage, no torsion, 210 mph, a sharp-edged gust of 10 ft/s. The report solved it with a recurrence in time steps of 0.01 s on six lumped stations; FlexLoads solves it with its own beam model, six wing modes and its state-space gust simulation. To compare like with like the check uses the lift functions of the report (a one-term Wagner function for aspect ratio 6 and a two-term Kussner function, both counted in root semi-chords) in place of the two-dimensional functions the analysis uses. With its own functions FlexLoads gives 17 % more outer-wing deflection and 18 % more peak bending in this sharp-edged gust. That difference is the choice of lift function, which the limits chapter lists.
+
+The reference values were measured on the report's figures, scanned at 300 dots per inch. The 26 deflection values above 0.5 in (six stations, 0.10 to 0.18 s) all agree within 2.9 %. The bending moment at the inboard station agrees within 3 % from 0.12 s on and at its peak; at 0.10 s, while the load is still building, FlexLoads is 9 % higher.
 
 ## 6. Rotor structure
 
@@ -77,7 +83,7 @@ The Goland wing is the standard flutter benchmark: a uniform, unswept cantilever
 
 ## 8. Thrust allocation and planform
 
-These are unit tests of the build, not part of the 44. They include three for the worked examples: the turboprop reproduces the published wing area, the helicopter blade reproduces the published Lock number and first flap frequency, and the hexacopter layout has the published wheelbase.
+These are unit tests of the build, not part of the 48. They include three for the worked examples: the turboprop reproduces the published wing area, the helicopter blade reproduces the published Lock number and first flap frequency, and the hexacopter layout has the published wheelbase.
 
 | Check | Expected |
 | --- | --- |
@@ -100,7 +106,7 @@ The honest status of each part of the program:
 | Divergence and flutter | Verified on the Goland wing with strip theory. Not verified against a swept or tapered flutter benchmark, nor against flight or tunnel data |
 | Static aeroelastic trim and loads | Equilibrium verified exactly. The load distribution of a flexible swept wing has not been compared with a higher-order code or with test |
 | V-n diagrams and gust formula | Implemented from the published formulas; checked by inspection, no independent benchmark |
-| Dynamic gust response | Rigid aircraft verified against Pratt's gust factor and against an independent convolution solution of the same equation; the slow limit verified against the static solution. The response of the flexible wing has not been compared with another dynamic loads code or with flight data |
+| Dynamic gust response | Rigid aircraft verified against Pratt's gust factor and against an independent convolution solution of the same equation; the slow limit verified against the static solution. Flexible aircraft verified against one published solution: the unswept two-engine transport of NACA Report 1010 in a sharp-edged gust, deflections within 3 % and peak wing bending within 3 %, which is about the accuracy of reading the report's figures. That case has no torsion and no sweep, so the coupling of bending and twist in a gust is not covered by it, and nothing has been compared with flight data |
 | Margins of safety | Textbook formulas; no comparison with a detailed stress analysis |
 | Rotating blade modes | Verified against exact results |
 | Hover thrust and power | Verified against an independent evaluation of the same theory. Not compared with measured rotor performance |

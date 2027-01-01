@@ -38,6 +38,37 @@ pub enum GustShape {
     Step { duration: f64 },
 }
 
+/// How the lift lags behind the motion and the gust, and what else to record. The default is
+/// what the analysis uses; the other settings exist to reproduce published cases that were
+/// computed with other lift functions.
+#[derive(Clone, Debug)]
+pub struct GustOptions {
+    /// Wagner function as `1 - sum(a exp(-b s))`, s in semi-chords.
+    pub wagner: Vec<(f64, f64)>,
+    /// Kussner function in the same form.
+    pub kussner: Vec<(f64, f64)>,
+    /// Semi-chord that `s` is counted in. `None` uses each strip's own.
+    pub lag_semi_chord: Option<f64>,
+    /// Span fractions at which the deflection and bending histories are kept.
+    pub probes: Vec<f64>,
+}
+
+impl Default for GustOptions {
+    fn default() -> Self {
+        GustOptions { wagner: WAGNER.to_vec(), kussner: KUSSNER.to_vec(), lag_semi_chord: None, probes: Vec::new() }
+    }
+}
+
+/// Histories at one span station.
+#[derive(Clone, Debug, Default)]
+pub struct GustProbe {
+    pub eta: f64,
+    /// Upward displacement of the elastic axis, heave included [m].
+    pub deflection: Vec<f64>,
+    /// Bending moment at the nearest node [N m].
+    pub bending: Vec<f64>,
+}
+
 #[derive(Clone, Debug)]
 pub struct FlightPoint {
     pub gross_mass: f64,
@@ -59,6 +90,9 @@ pub struct GustHistory {
     pub root_bending: Vec<f64>,
     pub root_torque: Vec<f64>,
     pub tip_deflection: Vec<f64>,
+    /// Upward displacement of the fuselage [m].
+    pub heave: Vec<f64>,
+    pub probes: Vec<GustProbe>,
     /// Largest and smallest value reached at each node.
     pub max_shear: Vec<f64>,
     pub min_shear: Vec<f64>,
@@ -90,6 +124,11 @@ fn gust_velocity(shape: GustShape, u: f64, v: f64, tau: f64) -> f64 {
 /// Flies one gust. `u_true` is the gust velocity as a true speed; `n_modes = 0` gives the rigid
 /// aircraft in heave.
 pub fn simulate(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, u_true: f64, n_modes: usize) -> Result<GustHistory, String> {
+    simulate_with(s, fp, shape, u_true, n_modes, &GustOptions::default())
+}
+
+/// `simulate` with other lift functions or with histories at chosen stations.
+pub fn simulate_with(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, u_true: f64, n_modes: usize, opt: &GustOptions) -> Result<GustHistory, String> {
     let me = &s.mesh;
     let n = me.n;
     let (mach, v, _) = s.effective_mach(fp.altitude, fp.veas);
@@ -139,10 +178,13 @@ pub fn simulate(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, u_tru
     // Aerodynamics. `a_off` is the elastic axis aft of mid-chord in semi-chords, as in the
     // flutter solver.
     let a_off = 2.0 * s.p.wing.elastic_axis_frac - 1.0;
-    let phi0 = 1.0 - WAGNER.iter().map(|w| w.0).sum::<f64>();
-    let psi0 = 1.0 - KUSSNER.iter().map(|k| k.0).sum::<f64>();
+    let phi0 = 1.0 - opt.wagner.iter().map(|w| w.0).sum::<f64>();
+    let psi0 = 1.0 - opt.kussner.iter().map(|k| k.0).sum::<f64>();
     let semi: Vec<f64> = me.chord_mid.iter().map(|c| 0.5 * c).collect();
     let knc: Vec<f64> = semi.iter().map(|b| PI * rho * b * b * me.dy).collect();
+    // Semi-chord the lift functions count distance in.
+    let lag_b: Vec<f64> = semi.iter().map(|b| opt.lag_semi_chord.unwrap_or(*b)).collect();
+    let nw = opt.wagner.len();
     let (mut e0, mut e1, mut pm) = (Mat::zeros(n, nq), Mat::zeros(n, nq), Mat::zeros(nq, n));
     for i in 0..n {
         let b = semi[i];
@@ -168,8 +210,8 @@ pub fn simulate(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, u_tru
     bc.d.iter_mut().for_each(|x| *x *= qd);
     let (be0, be1) = (bc.mul(&e0), bc.mul(&e1));
 
-    // State vector [q, q', Wagner states 1, Wagner states 2] and its matrix.
-    let nst = 2 * nq + 2 * n;
+    // State vector [q, q', one block of Wagner states per exponential] and its matrix.
+    let nst = 2 * nq + nw * n;
     let mut jm = Mat::zeros(nst, nst);
     let mut force = Mat::zeros(nst, n);
     let mib = minv.mul(&bc);
@@ -185,15 +227,16 @@ pub fn simulate(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, u_tru
             jm[(nq + i, nq + j)] = sc;
         }
         for st in 0..n {
-            jm[(nq + i, 2 * nq + st)] = mib[(i, st)];
-            jm[(nq + i, 2 * nq + n + st)] = mib[(i, st)];
+            for k in 0..nw {
+                jm[(nq + i, 2 * nq + k * n + st)] = mib[(i, st)];
+            }
             force[(nq + i, st)] = mib[(i, st)];
         }
     }
-    for (k, w) in WAGNER.iter().enumerate() {
+    for (k, w) in opt.wagner.iter().enumerate() {
         for i in 0..n {
             let r = 2 * nq + k * n + i;
-            let lam = w.1 * v / semi[i];
+            let lam = w.1 * v / lag_b[i];
             jm[(r, r)] = -lam;
             for j in 0..nq {
                 jm[(r, j)] += lam * w.0 * e0[(i, j)];
@@ -308,22 +351,35 @@ pub fn simulate(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, u_tru
     // Kussner states, advanced exactly for a gust that is linear within a step.
     let kus: Vec<Vec<(f64, f64, f64)>> = (0..n)
         .map(|i| {
-            KUSSNER
+            opt.kussner
                 .iter()
                 .map(|k| {
-                    let lam = k.1 * v / semi[i];
+                    let lam = k.1 * v / lag_b[i];
                     let e = (-lam * dt).exp();
                     (k.0, e, (1.0 - e) / (lam * dt))
                 })
                 .collect()
         })
         .collect();
-    let mut ky = vec![[0.0; 3]; n];
+    let mut ky = vec![vec![0.0; opt.kussner.len()]; n];
     let mut u_prev = vec![0.0; n];
     let tip_row = idx(n, 0).unwrap();
+    // Probes: the row of mode shapes that gives the elastic deflection, and the nearest node.
+    let probes: Vec<(Vec<f64>, usize)> = opt
+        .probes
+        .iter()
+        .map(|eta| {
+            let e = eta.clamp(0.0, 0.999999) * n as f64;
+            let (el, xi) = ((e as usize).min(n - 1), e - (e as usize).min(n - 1) as f64);
+            let sw = me.shape_w(el, xi);
+            let row = modes.as_ref().map_or(Vec::new(), |m| (0..nm).map(|l| (0..me.dof).map(|d| sw[d] * m.phi[(d, l)]).sum()).collect());
+            (row, ((eta * n as f64).round() as usize).min(n))
+        })
+        .collect();
 
     let mut h = GustHistory { max_shear: vec![0.0; nn], min_shear: vec![0.0; nn], max_bending: vec![0.0; nn], min_bending: vec![0.0; nn], max_torque: vec![0.0; nn], min_torque: vec![0.0; nn], ..Default::default() };
-    for list in [&mut h.t, &mut h.gust, &mut h.dn, &mut h.root_shear, &mut h.root_bending, &mut h.root_torque, &mut h.tip_deflection] {
+    h.probes = opt.probes.iter().map(|eta| GustProbe { eta: *eta, deflection: vec![0.0], bending: vec![0.0] }).collect();
+    for list in [&mut h.t, &mut h.gust, &mut h.dn, &mut h.root_shear, &mut h.root_bending, &mut h.root_torque, &mut h.tip_deflection, &mut h.heave] {
         list.reserve(steps + 1);
         list.push(0.0);
     }
@@ -352,7 +408,7 @@ pub fn simulate(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, u_tru
 
         let (q, qv) = (&x[..nq], &x[nq..2 * nq]);
         for i in 0..n {
-            aeff[i] = phi0 * (dot(e0.row(i), q) + dot(e1.row(i), qv)) + x[2 * nq + i] + x[2 * nq + n + i] + ag1[i];
+            aeff[i] = phi0 * (dot(e0.row(i), q) + dot(e1.row(i), qv)) + (0..nw).map(|k| x[2 * nq + k * n + i]).sum::<f64>() + ag1[i];
         }
         let lift: Vec<f64> = aero.sym.mul_vec(&aeff).iter().map(|l| l * qd).collect();
         // q'' from the equation of motion, with the circulatory lift already known.
@@ -380,6 +436,11 @@ pub fn simulate(s: &AeroelasticSolver, fp: &FlightPoint, shape: GustShape, u_tru
         h.root_bending.push(loads[nn]);
         h.root_torque.push(loads[2 * nn]);
         h.tip_deflection.push(modes.as_ref().map_or(0.0, |m| (0..nm).map(|j| m.phi[(tip_row, j)] * q[j + 1]).sum()));
+        h.heave.push(q[0]);
+        for (p, (row, node)) in h.probes.iter_mut().zip(&probes) {
+            p.deflection.push(q[0] + dot(row, &q[1..]));
+            p.bending.push(loads[nn + node]);
+        }
     }
     Ok(h)
 }
@@ -497,6 +558,101 @@ pub fn steady_gust_lift(s: &AeroelasticSolver, wing_fuel: f64, altitude: f64, ve
     Ok((2.0 * h.root_shear.last().copied().unwrap_or(f64::NAN), 0.5 * rho * v * v * s.mesh.area * flex * u_true / v))
 }
 
+/// Span fractions of the six stations of the example aircraft in NACA Report 1010.
+pub const HOUBOLT_STATIONS: [f64; 6] = [0.09, 0.27, 0.44, 0.60, 0.76, 0.92];
+
+/// The two-engine transport of Houbolt's NACA Report 1010 (1951), figure 8 and tables 2 and 4:
+/// six concentrated weights on a semi-span of 560 in, bending stiffness and chord given at the
+/// six stations, fuselage rigid, wing rigid in torsion.
+pub fn houbolt_transport() -> crate::model::Project {
+    use crate::model::*;
+    const INCH: f64 = 0.0254;
+    const LB: f64 = 0.45359237;
+    let semi_span = 560.0 * INCH;
+    let chords = [154.0, 136.0, 118.0, 102.0, 85.0, 68.0];
+    let edges: [f64; 7] = [0.0, 0.18, 0.36, 0.52, 0.68, 0.84, 1.0];
+    let inertia = [2700.0, 1870.0, 1100.0, 520.0, 235.0, 67.5];
+    let weights = [10769.0, 6050.0, 1433.0, 382.0, 201.0, 118.0];
+    // E I at station 0 from E I0 / b^3 = 165 lb/in.
+    let ei0 = 165.0 * 560.0_f64.powi(3) * LB * G0 * INCH * INCH;
+
+    let mut p = goland_wing();
+    p.name = "NACA Report 1010 example".into();
+    p.description = "Two-engine transport of Houbolt's NACA Report 1010, for the gust response check.".into();
+    // The report's strip carries one chord over its whole width and meets the gust at once:
+    // a stepped planform with a straight leading edge, which is also the elastic axis.
+    let mut stations = Vec::new();
+    for i in 0..6 {
+        for eta in [edges[i] + 1e-7, edges[i + 1] - 1e-7] {
+            stations.push(PlanformStation { eta: eta.clamp(0.0, 1.0), chord: chords[i] * INCH, x_le: 0.0, twist_deg: 0.0, ..Default::default() });
+        }
+    }
+    let (mach, aspect) = (0.276_f64, 10.0);
+    let a_c = aspect * (1.0 - mach * mach).sqrt();
+    p.wing = WingGeometry {
+        planform_table: true,
+        stations,
+        span: 2.0 * semi_span,
+        root_chord: chords[0] * INCH,
+        tip_chord: chords[5] * INCH,
+        sweep_qc_deg: 0.0,
+        root_incidence_deg: 0.0,
+        tip_twist_deg: 0.0,
+        // The report's factor A'/(A' + 2); the solver applies the Prandtl-Glauert factor itself.
+        cl_alpha: 2.0 * PI * a_c / (a_c + 2.0),
+        cm0: 0.0,
+        cl_max_section: 1.5,
+        elastic_axis_frac: 0.0,
+    };
+    // 1/(E I) varies linearly between the stations, as the report assumes.
+    let flexibility = |eta: f64| -> f64 {
+        let e = eta.clamp(HOUBOLT_STATIONS[0], HOUBOLT_STATIONS[5]);
+        let i = (0..4).rev().find(|i| e >= HOUBOLT_STATIONS[*i]).unwrap_or(0);
+        let i = if e >= HOUBOLT_STATIONS[4] { 4 } else { i };
+        let t = (e - HOUBOLT_STATIONS[i]) / (HOUBOLT_STATIONS[i + 1] - HOUBOLT_STATIONS[i]);
+        (1.0 / inertia[i] + (1.0 / inertia[i + 1] - 1.0 / inertia[i]) * t) * inertia[0] / ei0
+    };
+    p.structure = WingStructure {
+        mode: StructureMode::StationTable,
+        stations: (0..=100)
+            .map(|k| {
+                let eta = k as f64 / 100.0;
+                // A trace of distributed mass keeps the rotational freedoms of the beam defined.
+                StationProp { eta, ei: 1.0 / flexibility(eta), gj: 1.0e12, mass_per_length: 0.02, cg_frac: 0.0, rg_frac: 0.1, ..Default::default() }
+            })
+            .collect(),
+        check_skin_buckling: false,
+        ..Default::default()
+    };
+    p.point_masses = (0..6).map(|i| PointMass { name: format!("Station {}", i), eta: HOUBOLT_STATIONS[i], mass: weights[i] * LB, x_offset: 0.0, pitch_inertia: 0.0, ..Default::default() }).collect();
+    p.settings.aero = AeroMethod::StripTheory;
+    p.settings.strips = 50;
+    p.settings.modes = 6;
+    p.settings.structural_damping = 0.0;
+    p.settings.max_mach_pg = 0.9;
+    p.aileron.enabled = false;
+    p.mass_cases = vec![MassCase::new("Example", 2.0 * weights.iter().sum::<f64>() * LB, 0.0, 0.25)];
+    p
+}
+
+/// The report's sharp-edged gust of 10 ft/s at 3700 in/s, with the lift functions it used:
+/// one-term Wagner function for aspect ratio 6 and the two-term Kussner function, both counted
+/// in semi-chords of the root chord. Returns the time [s], the deflection of the six stations
+/// [in] and the bending moment at station 0 [lb in], the units of the report.
+pub fn houbolt_response() -> Result<(Vec<f64>, Vec<Vec<f64>>, Vec<f64>), String> {
+    let p = houbolt_transport();
+    let s = AeroelasticSolver::new(&p)?;
+    let mass = s.mass(0.0);
+    // The whole half-aircraft is in the six weights; the fuselage itself gets a token mass.
+    let fp = FlightPoint { gross_mass: 2.0 * (mass.semi_wing_mass + 0.5), wing_fuel: 0.0, altitude: 0.0, veas: 3700.0 * 0.0254 };
+    let opt = GustOptions { wagner: vec![(0.361, 0.381)], kussner: vec![(0.5, 0.13), (0.5, 1.0)], lag_semi_chord: Some(77.0 * 0.0254), probes: HOUBOLT_STATIONS.iter().cloned().chain([0.08, 0.10]).collect() };
+    let h = simulate_with(&s, &fp, GustShape::Step { duration: 0.18 }, 120.0 * 0.0254, p.settings.modes, &opt)?;
+    // Station 0 lies midway between two nodes of the 50-strip mesh.
+    let to_lb_in = 1.0 / (0.45359237 * G0 * 0.0254);
+    let bending = h.probes[6].bending.iter().zip(&h.probes[7].bending).map(|(a, b)| 0.5 * (a + b) * to_lb_in).collect();
+    Ok((h.t.clone(), h.probes[..6].iter().map(|pr| pr.deflection.iter().map(|w| w / 0.0254).collect()).collect(), bending))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -582,6 +738,54 @@ mod tests {
         for i in res.issues.iter().filter(|i| i.category == "Gust response") {
             println!("[{:?}] {}\n    {}", i.severity, i.title, i.detail);
         }
+    }
+
+    /// NACA Report 1010: the example aircraft in a sharp-edged gust. The reference values were
+    /// measured on the report's figure 9 (deflection of the six stations, in) and figure 10
+    /// (station loads, from which the bending moment at station 0 follows, lb in).
+    #[test]
+    fn houbolt_example_aircraft() {
+        let p = houbolt_transport();
+        let s = AeroelasticSolver::new(&p).unwrap();
+        let mass = s.mass(0.0);
+        let modes = mass.modes(&s.mesh, 8).unwrap();
+        println!("semi-wing mass {:.1} kg, mach {:.4}, lift slope {:.4}", mass.semi_wing_mass, s.effective_mach(0.0, 3700.0 * 0.0254).0, 2.0 * s.aero(s.effective_mach(0.0, 3700.0 * 0.0254).0).sym.d.iter().sum::<f64>() / s.mesh.area);
+        println!("frequencies [Hz]: {:?}", modes.omega.iter().map(|w| (w / (2.0 * PI) * 100.0).round() / 100.0).collect::<Vec<_>>());
+        let (t, w, m) = houbolt_response().unwrap();
+        let at = |time: f64| (0..t.len()).min_by(|a, b| (t[*a] - time).abs().total_cmp(&(t[*b] - time).abs())).unwrap();
+        let figure_9: [(usize, [f64; 6]); 5] = [
+            (10, [0.174, 0.377, 0.771, 1.330, 2.050, 2.851]),
+            (12, [0.264, 0.565, 1.116, 1.835, 2.739, 3.762]),
+            (14, [0.453, 0.812, 1.416, 2.266, 3.392, 4.726]),
+            (16, [0.687, 1.082, 1.740, 2.660, 3.884, 5.333]),
+            (18, [0.978, 1.361, 2.072, 3.041, 4.327, 5.838]),
+        ];
+        let mut worst: f64 = 0.0;
+        for (n, reference) in figure_9 {
+            let k = at(0.01 * n as f64);
+            let line: Vec<String> = (0..6).map(|i| format!("{:6.3} ({:+5.1} %)", w[i][k], 100.0 * (w[i][k] / reference[i] - 1.0))).collect();
+            println!("n {:2}  w [in]: {}", n, line.join("  "));
+            for i in 0..6 {
+                // Below half an inch the width of the drawn line is a tenth of the value.
+                if reference[i] > 0.5 {
+                    worst = worst.max((w[i][k] / reference[i] - 1.0).abs());
+                }
+            }
+        }
+        println!("largest deflection difference above 0.5 in: {:.1} %", 100.0 * worst);
+        assert!(worst < 0.05);
+        for (n, reference) in [(10, 582.1e3), (12, 829.5e3), (14, 996.8e3), (16, 1050.2e3)] {
+            println!("n {:2}  M0 {:9.0} lb in  figure 10: {:9.0}  ({:+.1} %)", n, m[at(0.01 * n as f64)], reference, 100.0 * (m[at(0.01 * n as f64)] / reference - 1.0));
+        }
+        let peak = m.iter().cloned().fold(0.0, f64::max);
+        // Figure 10 at n = 16 scaled by the stress history of figure 11, which peaks 1 % higher.
+        println!("peak M0 {:.0} lb in, figures 10 and 11: {:.0}  ({:+.1} %)", peak, 1.061e6, 100.0 * (peak / 1.061e6 - 1.0));
+        assert!((m[at(0.16)] / 1050.2e3 - 1.0).abs() < 0.05 && (peak / 1.061e6 - 1.0).abs() < 0.05);
+        // For information: the same aircraft with the lift functions the analysis itself uses.
+        let fp = FlightPoint { gross_mass: 2.0 * (mass.semi_wing_mass + 0.5), wing_fuel: 0.0, altitude: 0.0, veas: 3700.0 * 0.0254 };
+        let own = simulate_with(&s, &fp, GustShape::Step { duration: 0.18 }, 120.0 * 0.0254, 6, &GustOptions { probes: vec![0.92, 0.08, 0.10], ..Default::default() }).unwrap();
+        let own_peak = own.probes[1].bending.iter().zip(&own.probes[2].bending).map(|(a, b)| 0.5 * (a + b)).fold(0.0, f64::max) / (0.45359237 * G0 * 0.0254);
+        println!("with the analysis's own lift functions: outer-wing deflection {:.3} in after 0.18 s, peak M0 {:.0} lb in", own.probes[0].deflection.last().unwrap() / 0.0254, own_peak);
     }
 
     #[test]

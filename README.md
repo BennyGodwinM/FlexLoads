@@ -53,7 +53,7 @@ The guide is also online at https://bennygodwinm.github.io/FlexLoads/.
 | [Theory: fixed wing](docs/theory-fixed-wing.md) | Every equation of the wing solver |
 | [Theory: rotors and multirotors](docs/theory-rotorcraft.md) | Every equation of the rotor solver |
 | [Worked examples](docs/examples.md) | Three real vehicles, end to end |
-| [Validation](docs/validation.md) | The 44 checks against closed-form results and published benchmarks |
+| [Validation](docs/validation.md) | The 48 checks against closed-form results and published benchmarks |
 | [Limits of the method](docs/limits.md) | What is not modelled |
 
 The same chapters are inside the program (Learn tab) and are installed as web pages.
@@ -75,7 +75,7 @@ Check for Updates (Learn tab) looks at this repository's GitHub releases. It can
 ## Command line
 
 ```
-flexloads-cli selftest                       run the 44 validation checks
+flexloads-cli selftest                       run the 48 validation checks
 flexloads-cli examples <folder>              write the templates and worked examples as project files
 flexloads-cli run <project> --out <folder>   run a project; --format json|csv|nastran|all, --report,
                                              --connector <name>, --no-stability, --us-units
@@ -113,7 +113,7 @@ Two things in the build are deliberate and should be kept:
 
 ## Validation
 
-`flexloads-cli selftest`, Analysis > Validation Suite and the automated tests all run the same 44 checks: beam deflections and frequencies, lifting-line results, the Goland wing flutter benchmark, Pratt's gust factor, rotating-beam frequencies, hover momentum theory, Glauert inflow and others. Each is listed with its reference and error in [Validation](docs/validation.md). A check that passes shows the building block is right; it does not validate a model you build from it.
+`flexloads-cli selftest`, Analysis > Validation Suite and the automated tests all run the same 48 checks: beam deflections and frequencies, lifting-line results, the Goland wing flutter benchmark, Pratt's gust factor, a published gust response of a flexible aircraft, rotating-beam frequencies, hover momentum theory, Glauert inflow and others. Each is listed with its reference and error in [Validation](docs/validation.md). A check that passes shows the building block is right; it does not validate a model you build from it.
 
 ## Privacy
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- The dynamic gust response of a flexible aircraft is now checked against a published solution: the example aircraft of NACA Report 1010 (Houbolt, 1951) in a sharp-edged gust. Deflections and peak wing bending agree within 3 %. The validation suite has 48 checks (was 44).
+
 ## 1.1.0
 
 - New for fixed-wing projects: dynamic gust response. The aircraft is flown through the design gust in time with the wing free to vibrate, at VB, VC and VD of every mass case and altitude. The Gust Response page, the findings, the report and the JSON and CSV exports set the result next to the quasi-steady gust cases. The load cases, the envelope and the margins of safety are unchanged.

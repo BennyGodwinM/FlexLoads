@@ -157,6 +157,16 @@ pub fn run() -> Vec<TestResult> {
     tg.settings.modes = 12;
     let (lift_end, lift_static) = gust::steady_gust_lift(&AeroelasticSolver::new(&tg).unwrap(), 6000.0, 3000.0, 150.0, 5.0).unwrap_or((f64::NAN, f64::NAN));
     check(&mut r, "Sharp-edged gust on an aircraft too heavy to move: final wing lift [N]", lift_static, lift_end, 0.5, "Static aeroelastic solution of the same wing");
+    // A flexible aircraft in a sharp-edged gust, against the solution published with the method
+    // of NACA Report 1010. The reference values were measured on the report's figures 9 and 10
+    // (scanned at 300 dots per inch), which fixes them to about 2 %.
+    let src = "Houbolt, NACA Report 1010 (1951), example aircraft, figures 9 and 10 (read from the figures to about 2 %)";
+    let (ht, hw, hm) = gust::houbolt_response().unwrap_or((vec![0.0], vec![vec![f64::NAN]; 6], vec![f64::NAN]));
+    let at = |x: &[f64], time: f64| x[(0..ht.len()).min_by(|a, b| (ht[*a] - time).abs().total_cmp(&(ht[*b] - time).abs())).unwrap_or(0).min(x.len() - 1)];
+    check(&mut r, "Flexible aircraft in a sharp-edged gust: fuselage rise after 0.18 s [in]", 0.98, at(&hw[0], 0.18), 5.0, src);
+    check(&mut r, "Flexible aircraft in a sharp-edged gust: mid-wing deflection after 0.18 s [in]", 3.04, at(&hw[3], 0.18), 5.0, src);
+    check(&mut r, "Flexible aircraft in a sharp-edged gust: outer-wing deflection after 0.18 s [in]", 5.84, at(&hw[5], 0.18), 5.0, src);
+    check(&mut r, "Flexible aircraft in a sharp-edged gust: wing bending moment after 0.16 s [lb in]", 1.050e6, at(&hm, 0.16), 5.0, src);
     rotor_checks(&mut r);
     r
 }
